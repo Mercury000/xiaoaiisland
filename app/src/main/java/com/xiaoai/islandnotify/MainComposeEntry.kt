@@ -1,5 +1,6 @@
 package com.xiaoai.islandnotify
 
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -120,6 +121,9 @@ private data class StageCustomState(
     var tplA: String = "",
     var tplB: String = "",
     var tplTicker: String = "",
+    var rearLine1: String = "",
+    var rearLine2: String = "",
+    var rearLine3: String = "",
     var baseTitle: String = "",
     var hintTitle: String = "",
     var hintSubtitle: String = "",
@@ -202,6 +206,7 @@ private sealed interface AppRoute : androidx.navigation3.runtime.NavKey {
     data object TestNotify : AppRoute
     data object StatusCustom : AppRoute
     data object ExpandedCustom : AppRoute
+    data object RearParamCustom : AppRoute
     data object Timeout : AppRoute
     data object Reminder : AppRoute
     data object Mute : AppRoute
@@ -318,6 +323,18 @@ private fun MainComposeApp(
                         onBack = { navigator.pop() },
                     ) { pageModifier, pagePadding ->
                         ExpandedCustomPage(
+                            activity = activity,
+                            state = settingsState,
+                            modifier = pageModifier,
+                            pagePadding = pagePadding,
+                        )
+                    }
+                    is AppRoute.RearParamCustom -> RouteScaffold(
+                        title = "背屏参数设置",
+                        canBack = true,
+                        onBack = { navigator.pop() },
+                    ) { pageModifier, pagePadding ->
+                        RearParamCustomPage(
                             activity = activity,
                             state = settingsState,
                             modifier = pageModifier,
@@ -499,6 +516,12 @@ private class SettingsComposeState {
                 tplA = PrefsAccess.readStagedTemplate(prefs, "tpl_a", suffix, ""),
                 tplB = PrefsAccess.readStagedTemplate(prefs, "tpl_b", suffix, ""),
                 tplTicker = PrefsAccess.readStagedTemplate(prefs, "tpl_ticker", suffix, ""),
+                rearLine1 = PrefsAccess.readStagedTemplate(
+                    prefs, ConfigDefaults.KEY_REAR_LINE1, suffix, ""),
+                rearLine2 = PrefsAccess.readStagedTemplate(
+                    prefs, ConfigDefaults.KEY_REAR_LINE2, suffix, ""),
+                rearLine3 = PrefsAccess.readStagedTemplate(
+                    prefs, ConfigDefaults.KEY_REAR_LINE3, suffix, ""),
                 baseTitle = PrefsAccess.readStagedString(
                     prefs,
                     ConfigDefaults.EXPANDED_TPL_KEYS[0],
@@ -708,6 +731,10 @@ private fun HomeEntryPage(
                     title = "展开态自定义",
                     summary = "按上课前/中/后三个阶段配置展开态全部文本模板",
                 ) { onOpen(AppRoute.ExpandedCustom) }
+                TextPreference(
+                    title = "背屏参数设置",
+                    summary = "自定义背屏课程卡片的上方小字、主标题和下方信息",
+                ) { onOpen(AppRoute.RearParamCustom) }
                 TextPreference(
                     title = "消失时间",
                     summary = "分别管理岛消息与通知消息的消失时间和阶段触发",
@@ -1002,6 +1029,125 @@ private fun StatusCustomPage(
                 showTextColorDialog = false
             },
         )
+    }
+}
+
+@Composable
+private fun RearParamCustomPage(
+    activity: MainActivity,
+    state: SettingsComposeState,
+    modifier: Modifier = Modifier,
+    pagePadding: PaddingValues = PaddingValues(0.dp),
+) {
+    var editDialog by remember { mutableStateOf<EditDialogSpec?>(null) }
+    val stageLabels = remember { listOf("上课前", "上课中", "下课后") }
+
+    fun persistRearParamConfig() {
+        val editor = activity.uiEditConfigPrefs()
+        ConfigDefaults.STAGE_SUFFIXES.forEachIndexed { index, suffix ->
+            val stage = state.stageStates[index]
+            editor.putString(
+                ConfigDefaults.KEY_REAR_LINE1 + suffix,
+                stage.rearLine1.trim(),
+            )
+            editor.putString(
+                ConfigDefaults.KEY_REAR_LINE2 + suffix,
+                stage.rearLine2.trim(),
+            )
+            editor.putString(
+                ConfigDefaults.KEY_REAR_LINE3 + suffix,
+                stage.rearLine3.trim(),
+            )
+        }
+        editor.apply()
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = withExtraPadding(pagePadding, horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        item {
+            Hint(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+                text = "当前机型：${Build.MODEL.ifBlank { "未知" }}\n设备代号：${Build.DEVICE.ifBlank { "未知" }}",
+            )
+        }
+        item {
+            Hint(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+                text = "可用变量：{课名} {开始} {结束} {教室} {节次} {教师} {倒计时} {正计时}",
+            )
+        }
+        item {
+            DismissibleHint(
+                activity = activity,
+                key = "hint_rear_param_timer_rule",
+                text = "{倒计时}在上课前表示距离上课、上课中表示距离下课；{正计时}在上课中表示已上课时间、下课后表示已下课时间。",
+            )
+        }
+        items(stageLabels.indices.toList()) { i ->
+            val stage = state.stageStates[i]
+            val label = stageLabels[i]
+            PreferenceGroup(
+                title = label,
+                first = i == 0,
+                last = i == stageLabels.lastIndex,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                ) {
+                    TextPreference(
+                        title = "上方小字（line1_text）",
+                        value = stage.rearLine1.ifBlank { "未设置" },
+                        onClick = {
+                            editDialog = EditDialogSpec(
+                                title = "$label - 上方小字",
+                                initialValue = stage.rearLine1,
+                                onConfirm = {
+                                    state.stageStates[i] = stage.copy(rearLine1 = it)
+                                    persistRearParamConfig()
+                                },
+                            )
+                        },
+                    )
+                    TextPreference(
+                        title = "课程主标题（line2_text）",
+                        value = stage.rearLine2.ifBlank { "未设置" },
+                        onClick = {
+                            editDialog = EditDialogSpec(
+                                title = "$label - 课程主标题",
+                                initialValue = stage.rearLine2,
+                                onConfirm = {
+                                    state.stageStates[i] = stage.copy(rearLine2 = it)
+                                    persistRearParamConfig()
+                                },
+                            )
+                        },
+                    )
+                    TextPreference(
+                        title = "下方信息（line3_text）",
+                        value = stage.rearLine3.ifBlank { "未设置" },
+                        onClick = {
+                            editDialog = EditDialogSpec(
+                                title = "$label - 下方信息",
+                                initialValue = stage.rearLine3,
+                                onConfirm = {
+                                    state.stageStates[i] = stage.copy(rearLine3 = it)
+                                    persistRearParamConfig()
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+    editDialog?.let { spec ->
+        EditValueDialog(spec = spec, onDismiss = { editDialog = null })
     }
 }
 

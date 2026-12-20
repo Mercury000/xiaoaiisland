@@ -26,7 +26,7 @@ import static com.xiaoai.islandnotify.modernhook.XposedHelpers.findAndHookMethod
 /**
  * LSPosed 主 Hook 类
  * 功能：拦截 com.miui.voiceassist 发送的"课程表提醒"通知，
- *       注入 miui.focus.param 参数，将其升级为小米超级岛通知。
+ *       注入超级岛与背屏参数，将其升级为小米超级岛通知。
  */
 public class MainHook {
 
@@ -2058,7 +2058,7 @@ public class MainHook {
     // ─────────────────────────────────────────────────────────────
 
     /**
-     * 向通知注入超级岛参数（miui.focus.param），并调度岛状态更新/取消闹钟。
+     * 向通知注入超级岛与背屏参数，并调度岛状态更新/取消闹钟。
      * 在 nm.notify() 之前调用，使通知直接携带岛参数发出。
      */
     private void applyIslandParams(Context ctx, Notification notif,

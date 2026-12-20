@@ -25,6 +25,19 @@ final class ConfigDefaults {
     static final String[] TEMPLATE_BASE_KEYS = {"tpl_a", "tpl_b", "tpl_ticker"};
     static final String[] STAGE_SUFFIXES = {"_pre", "_active", "_post"};
     static final String[] STAGE_PHASES = {"pre", "active", "post"};
+    static final String KEY_REAR_LINE1 = "tpl_rear_line1";
+    static final String KEY_REAR_LINE2 = "tpl_rear_line2";
+    static final String KEY_REAR_LINE3 = "tpl_rear_line3";
+    static final String[] REAR_TEMPLATE_KEYS = {
+            KEY_REAR_LINE1,
+            KEY_REAR_LINE2,
+            KEY_REAR_LINE3
+    };
+    static final String[][] DEFAULT_REAR_TEMPLATES = {
+            {"课程表", "{课名}", "{教室} · {开始}上课"},
+            {"课程表", "{课名}", "{教室} · {结束}下课"},
+            {"课程表", "{课名}", "{教室} · 已经下课"}
+    };
     static final String[] DEFAULT_TPL_A = {
             "{\u6559\u5ba4}", "{\u8bfe\u540d}", "{\u8bfe\u540d}"
     };
@@ -135,6 +148,13 @@ final class ConfigDefaults {
                 break;
             }
         }
+        int rearKeyIndex = -1;
+        for (int i = 0; i < REAR_TEMPLATE_KEYS.length; i++) {
+            if (REAR_TEMPLATE_KEYS[i].equals(key)) {
+                rearKeyIndex = i;
+                break;
+            }
+        }
         int stageIndex = -1;
         for (int i = 0; i < STAGE_SUFFIXES.length; i++) {
             if (STAGE_SUFFIXES[i].equals(suffix)) {
@@ -142,7 +162,9 @@ final class ConfigDefaults {
                 break;
             }
         }
-        if (stageIndex < 0 || keyIndex < 0) return fallback;
+        if (stageIndex < 0) return fallback;
+        if (rearKeyIndex >= 0) return DEFAULT_REAR_TEMPLATES[stageIndex][rearKeyIndex];
+        if (keyIndex < 0) return fallback;
         if (keyIndex == 0) return DEFAULT_TPL_A[stageIndex];
         if (keyIndex == 1) return DEFAULT_TPL_B[stageIndex];
         return DEFAULT_TPL_TICKER[stageIndex];

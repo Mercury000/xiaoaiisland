@@ -937,6 +937,12 @@ public class MainActivity extends AppCompatActivity {
                         ConfigDefaults.expandedTemplateDefault(i, k, "")
                 );
             }
+            for (String rearKey : ConfigDefaults.REAR_TEMPLATE_KEYS) {
+                ed.putString(
+                        rearKey + suffix,
+                        ConfigDefaults.stagedTemplateDefault(rearKey, suffix, "")
+                );
+            }
         }
         ed.putBoolean("icon_a", true);
         ed.putInt("status_text_highlight_custom_color_argb", 0xFFFFFFFF);

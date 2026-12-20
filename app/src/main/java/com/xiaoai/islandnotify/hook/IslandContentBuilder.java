@@ -337,6 +337,18 @@ final class IslandContentBuilder {
                     info, buildTickerText(info)), info);
             tickerText = applyTimerVars(tickerText, state, startMs, endMs, now);
             final String finalTickerText = tickerText;
+            String rearLine1 = resolveRearTemplate(
+                    PrefsAccess.readStagedTemplate(
+                            prefs, ConfigDefaults.KEY_REAR_LINE1, stageSuffix, ""),
+                    "", info, state, startMs, endMs, now);
+            String rearLine2 = resolveRearTemplate(
+                    PrefsAccess.readStagedTemplate(
+                            prefs, ConfigDefaults.KEY_REAR_LINE2, stageSuffix, ""),
+                    "", info, state, startMs, endMs, now);
+            String rearLine3 = resolveRearTemplate(
+                    PrefsAccess.readStagedTemplate(
+                            prefs, ConfigDefaults.KEY_REAR_LINE3, stageSuffix, ""),
+                    "", info, state, startMs, endMs, now);
 
             Bundle extras = FocusNotification.buildV3(template -> {
                 template.setBusiness("course_schedule");
@@ -454,6 +466,8 @@ final class IslandContentBuilder {
                 extras.remove("miui.effect.src");
             }
             injectHighlightColorToFocusParam(extras, textHighlightColorHex);
+            extras.putString("miui.rear.param", buildRearParamJson(
+                    rearLine1, rearLine2, rearLine3));
             extras.putString(EXTRA_OWNER_KEY, EXTRA_OWNER_VALUE);
             return extras;
         } catch (Throwable ignored) {
@@ -492,6 +506,25 @@ final class IslandContentBuilder {
                 .replace(VAR_CLASSROOM, info.classroom)
                 .replace(VAR_SECTION, info.sectionRange)
                 .replace(VAR_TEACHER, info.teacher);
+    }
+
+    private static String resolveRearTemplate(
+            String template,
+            String fallback,
+            CourseSnapshot info,
+            int state,
+            long startMs,
+            long endMs,
+            long now) {
+        String text = applyExtraVars(resolveTemplate(template, info, fallback), info);
+        return applyTimerVars(text, state, startMs, endMs, now);
+    }
+
+    private static String buildRearParamJson(String line1, String line2, String line3) {
+        return "{\"rear_param_v1\":{\"business\":\"course_schedule\","
+                + "\"line1_text\":" + JSONObject.quote(line1) + ","
+                + "\"line2_text\":" + JSONObject.quote(line2) + ","
+                + "\"line3_text\":" + JSONObject.quote(line3) + "}}";
     }
 
     private static String applyExtraVars(String text, CourseSnapshot info) {

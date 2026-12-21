@@ -337,18 +337,23 @@ final class IslandContentBuilder {
                     info, buildTickerText(info)), info);
             tickerText = applyTimerVars(tickerText, state, startMs, endMs, now);
             final String finalTickerText = tickerText;
-            String rearLine1 = resolveRearTemplate(
-                    PrefsAccess.readStagedTemplate(
-                            prefs, ConfigDefaults.KEY_REAR_LINE1, stageSuffix, ""),
-                    "", info, state, startMs, endMs, now);
-            String rearLine2 = resolveRearTemplate(
-                    PrefsAccess.readStagedTemplate(
-                            prefs, ConfigDefaults.KEY_REAR_LINE2, stageSuffix, ""),
-                    "", info, state, startMs, endMs, now);
-            String rearLine3 = resolveRearTemplate(
-                    PrefsAccess.readStagedTemplate(
-                            prefs, ConfigDefaults.KEY_REAR_LINE3, stageSuffix, ""),
-                    "", info, state, startMs, endMs, now);
+            String rearParam = null;
+            if (ConfigDefaults.isRearParamSupportedDevice(
+                    android.os.Build.MODEL, android.os.Build.DEVICE)) {
+                String rearLine1 = resolveRearTemplate(
+                        PrefsAccess.readStagedTemplate(
+                                prefs, ConfigDefaults.KEY_REAR_LINE1, stageSuffix, ""),
+                        "", info, state, startMs, endMs, now);
+                String rearLine2 = resolveRearTemplate(
+                        PrefsAccess.readStagedTemplate(
+                                prefs, ConfigDefaults.KEY_REAR_LINE2, stageSuffix, ""),
+                        "", info, state, startMs, endMs, now);
+                String rearLine3 = resolveRearTemplate(
+                        PrefsAccess.readStagedTemplate(
+                                prefs, ConfigDefaults.KEY_REAR_LINE3, stageSuffix, ""),
+                        "", info, state, startMs, endMs, now);
+                rearParam = buildRearParamJson(rearLine1, rearLine2, rearLine3);
+            }
 
             Bundle extras = FocusNotification.buildV3(template -> {
                 template.setBusiness("course_schedule");
@@ -466,8 +471,11 @@ final class IslandContentBuilder {
                 extras.remove("miui.effect.src");
             }
             injectHighlightColorToFocusParam(extras, textHighlightColorHex);
-            extras.putString("miui.rear.param", buildRearParamJson(
-                    rearLine1, rearLine2, rearLine3));
+            if (rearParam != null) {
+                extras.putString("miui.rear.param", rearParam);
+            } else {
+                extras.remove("miui.rear.param");
+            }
             extras.putString(EXTRA_OWNER_KEY, EXTRA_OWNER_VALUE);
             return extras;
         } catch (Throwable ignored) {

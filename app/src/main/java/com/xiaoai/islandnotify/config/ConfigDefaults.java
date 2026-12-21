@@ -1,5 +1,7 @@
 package com.xiaoai.islandnotify;
 
+import java.util.Locale;
+
 final class ConfigDefaults {
 
     private ConfigDefaults() {}
@@ -38,6 +40,36 @@ final class ConfigDefaults {
             {"课程表", "{课名}", "{教室} · {结束}下课"},
             {"课程表", "{课名}", "{教室} · 已经下课"}
     };
+
+    static boolean isRearParamSupportedDevice(String model, String device) {
+        if (model == null || device == null) return false;
+        String normalizedModel = model.trim().toLowerCase(Locale.ROOT);
+        String expectedDevice;
+        switch (normalizedModel) {
+            case "25098pn5ac":
+            case "xiaomi 17 pro":
+                expectedDevice = "pandora";
+                break;
+            case "2509fpn0bc":
+            case "xiaomi 17 pro max":
+                expectedDevice = "popsicle";
+                break;
+            case "26122pn61g":
+            case "m261db":
+            case "xiaomi 18 pro":
+                expectedDevice = "hongkong";
+                break;
+            case "2611fpnfag":
+            case "2611fpnfai":
+            case "xiaomi 18 pro max":
+                expectedDevice = "madrid";
+                break;
+            default:
+                return false;
+        }
+        return expectedDevice.equals(device.trim().toLowerCase(Locale.ROOT));
+    }
+
     static final String[] DEFAULT_TPL_A = {
             "{\u6559\u5ba4}", "{\u8bfe\u540d}", "{\u8bfe\u540d}"
     };

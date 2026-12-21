@@ -1041,6 +1041,7 @@ private fun RearParamCustomPage(
 ) {
     var editDialog by remember { mutableStateOf<EditDialogSpec?>(null) }
     val stageLabels = remember { listOf("上课前", "上课中", "下课后") }
+    val rearParamSupported = ConfigDefaults.isRearParamSupportedDevice(Build.MODEL, Build.DEVICE)
 
     fun persistRearParamConfig() {
         val editor = activity.uiEditConfigPrefs()
@@ -1070,7 +1071,9 @@ private fun RearParamCustomPage(
         item {
             Hint(
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
-                text = "当前机型：${Build.MODEL.ifBlank { "未知" }}\n设备代号：${Build.DEVICE.ifBlank { "未知" }}",
+                text = "当前机型：${Build.MODEL.ifBlank { "未知" }}\n" +
+                        "设备代号：${Build.DEVICE.ifBlank { "未知" }}\n" +
+                        "${if (rearParamSupported) "背屏参数设置可用" else "当前设备不在支持列表，背屏参数设置已禁用"}",
             )
         }
         item {
@@ -1102,6 +1105,7 @@ private fun RearParamCustomPage(
                     TextPreference(
                         title = "上方小字（line1_text）",
                         value = stage.rearLine1.ifBlank { "未设置" },
+                        enabled = rearParamSupported,
                         onClick = {
                             editDialog = EditDialogSpec(
                                 title = "$label - 上方小字",
@@ -1116,6 +1120,7 @@ private fun RearParamCustomPage(
                     TextPreference(
                         title = "课程主标题（line2_text）",
                         value = stage.rearLine2.ifBlank { "未设置" },
+                        enabled = rearParamSupported,
                         onClick = {
                             editDialog = EditDialogSpec(
                                 title = "$label - 课程主标题",
@@ -1130,6 +1135,7 @@ private fun RearParamCustomPage(
                     TextPreference(
                         title = "下方信息（line3_text）",
                         value = stage.rearLine3.ifBlank { "未设置" },
+                        enabled = rearParamSupported,
                         onClick = {
                             editDialog = EditDialogSpec(
                                 title = "$label - 下方信息",

@@ -1,7 +1,5 @@
 package com.xiaoai.islandnotify;
 
-import java.util.Locale;
-
 final class ConfigDefaults {
 
     private ConfigDefaults() {}
@@ -41,33 +39,17 @@ final class ConfigDefaults {
             {"课程表", "{课名}", "{教室} · 已经下课"}
     };
 
-    static boolean isRearParamSupportedDevice(String model, String device) {
-        if (model == null || device == null) return false;
-        String normalizedModel = model.trim().toLowerCase(Locale.ROOT);
-        String expectedDevice;
-        switch (normalizedModel) {
-            case "25098pn5ac":
-            case "xiaomi 17 pro":
-                expectedDevice = "pandora";
-                break;
-            case "2509fpn0bc":
-            case "xiaomi 17 pro max":
-                expectedDevice = "popsicle";
-                break;
-            case "26122pn61g":
-            case "m261db":
-            case "xiaomi 18 pro":
-                expectedDevice = "hongkong";
-                break;
-            case "2611fpnfag":
-            case "2611fpnfai":
-            case "xiaomi 18 pro max":
-                expectedDevice = "madrid";
-                break;
-            default:
-                return false;
+    static boolean isRearParamSupported() {
+        try {
+            Class<?> systemProperties = Class.forName("android.os.SystemProperties");
+            String displayType = (String) systemProperties
+                    .getMethod("get", String.class, String.class)
+                    .invoke(null, "persist.sys.multi_display_type", "");
+            return "6".equals(displayType);
+        } catch (ReflectiveOperationException | SecurityException e) {
+            android.util.Log.w("IslandNotify", "Unable to read rear display capability", e);
+            return false;
         }
-        return expectedDevice.equals(device.trim().toLowerCase(Locale.ROOT));
     }
 
     static final String[] DEFAULT_TPL_A = {

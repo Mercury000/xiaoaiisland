@@ -338,8 +338,7 @@ final class IslandContentBuilder {
             tickerText = applyTimerVars(tickerText, state, startMs, endMs, now);
             final String finalTickerText = tickerText;
             String rearParam = null;
-            if (ConfigDefaults.isRearParamSupportedDevice(
-                    android.os.Build.MODEL, android.os.Build.DEVICE)) {
+            if (ConfigDefaults.isRearParamSupported()) {
                 String rearLine1 = resolveRearTemplate(
                         PrefsAccess.readStagedTemplate(
                                 prefs, ConfigDefaults.KEY_REAR_LINE1, stageSuffix, ""),

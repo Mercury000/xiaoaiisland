@@ -1,5 +1,7 @@
 package com.xiaoai.islandnotify;
 
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.app.Notification;
@@ -18,7 +20,10 @@ import com.xiaoai.islandnotify.modernhook.XposedBridge;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -33,7 +38,10 @@ import static com.xiaoai.islandnotify.modernhook.XposedHelpers.findAndHookMethod
 public class SystemUiHook {
 
     private static final String TAG = "IslandNotifySysUI";
-    private static final Set<String> TARGET_PACKAGES = ConcurrentHashMap.newKeySet();
+    private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
+    private static final String PLUGIN_PACKAGE = "miui.systemui.plugin";
+    private static final String PLUGIN_INSTANCE_CLASS =
+            "com.android.systemui.shared.plugins.PluginInstance";
 
     private static final String DYNAMIC_ISLAND_CONTENT_IFACE =
             "com.android.systemui.plugins.miui.dynamicisland.DynamicIslandContent";
@@ -95,11 +103,12 @@ public class SystemUiHook {
     private static final ThreadLocal<Boolean> sReentry = new ThreadLocal<>();
     private static final ThreadLocal<Integer> sIslandBindDepth = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> sCurrentBindOwned = new ThreadLocal<>();
-    private static final Set<String> sHookedIslandContentClasses = ConcurrentHashMap.newKeySet();
-    private static final Set<String> sHookedShaderFeatureClasses = ConcurrentHashMap.newKeySet();
-    private static final Set<String> sHookedAnimationControllerClasses = ConcurrentHashMap.newKeySet();
-    private static final Set<String> sHookedLightBgShaderClasses = ConcurrentHashMap.newKeySet();
-    private static final Set<String> sHookedGlowEffectViewClasses = ConcurrentHashMap.newKeySet();
+    private static final Set<Class<?>> sHookedIslandContentClasses =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final Set<Class<?>> sHookedGlowClasses =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final Set<Class<?>> sHookedNotificationClasses =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final Map<Class<?>, float[]> sDefaultLightShaderColors =
             java.util.Collections.synchronizedMap(new WeakHashMap<Class<?>, float[]>());
     private static volatile boolean sGlowColorHookDisabled = false;
@@ -126,10 +135,10 @@ public class SystemUiHook {
             java.util.Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
     private static final ConcurrentMap<String, CachedTexts> sFullTextByKey = new ConcurrentHashMap<>();
     private static final Set<String> sOwnedNotifyKeys = ConcurrentHashMap.newKeySet();
-    private static final Map<ClassLoader, Boolean> sInstalledHookLoaders =
-            java.util.Collections.synchronizedMap(new WeakHashMap<ClassLoader, Boolean>());
-    private static volatile boolean sBaseDexCtorHooked = false;
-    private static volatile boolean sLoadClassHooked = false;
+    private enum InstallState { QUEUED, STARTED }
+    private static final Map<ClassLoader, InstallState> sHookLoaders =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Set<Executable> sPluginBridgeHooks = ConcurrentHashMap.newKeySet();
     private static final ExecutorService sHookInstallerExecutor =
             Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "IslandNotify-hook-installer");
@@ -137,27 +146,17 @@ public class SystemUiHook {
                 return t;
             });
 
-    static {
-        TARGET_PACKAGES.add("com.android.systemui");
-        TARGET_PACKAGES.add("miui.systemui.plugin");
-    }
-
     public void handleLoadPackage(String packageName, ClassLoader classLoader) {
-        if (!TARGET_PACKAGES.contains(packageName)) return;
-        if ("com.android.systemui".equals(packageName)) {
-            installHooksForClassLoader(classLoader);
-            hookPluginClassLoaderBridge(classLoader);
-            return;
-        }
+        if (classLoader == null) return;
+        if (!SYSTEM_UI_PACKAGE.equals(packageName) && !PLUGIN_PACKAGE.equals(packageName)) return;
         installHooksForClassLoader(classLoader);
+        if (SYSTEM_UI_PACKAGE.equals(packageName)) {
+            hookPluginClassLoaderBridge(classLoader);
+        }
     }
 
     private void installHooksForClassLoader(ClassLoader classLoader) {
-        if (classLoader == null) return;
-        synchronized (sInstalledHookLoaders) {
-            if (sInstalledHookLoaders.containsKey(classLoader)) return;
-            sInstalledHookLoaders.put(classLoader, Boolean.TRUE);
-        }
+        if (sHookLoaders.put(classLoader, InstallState.STARTED) == InstallState.STARTED) return;
         hookDynamicIslandShaderFeature(classLoader);
         hookBigIslandAnimationState(classLoader);
         hookGlowEffectStartColor(classLoader);
@@ -166,22 +165,25 @@ public class SystemUiHook {
         hookBaseIslandModuleHolderBind(classLoader);
         hookExactFirstLimitPoints(classLoader);
         hookIslandExpandedView(classLoader);
+        hookDeviceNotification(classLoader);
         hookSameWidthDigitSuffixStyle(classLoader);
         hookSameWidthDigitContentColor(classLoader);
     }
 
     private void scheduleInstallHooksForClassLoader(ClassLoader classLoader) {
-        if (classLoader == null) return;
+        if (sHookLoaders.putIfAbsent(classLoader, InstallState.QUEUED) != null) return;
         try {
             sHookInstallerExecutor.execute(() -> installHooksForClassLoader(classLoader));
         } catch (Throwable t) {
-            installHooksForClassLoader(classLoader);
+            sHookLoaders.remove(classLoader, InstallState.QUEUED);
+            XposedBridge.log(TAG + ": plugin hook scheduling failed -> " + t.getMessage());
         }
     }
 
     private void hookFocusDynamicIslandExtrasBridge(ClassLoader classLoader) {
         try {
             Class<?> cls = Class.forName(FOCUS_NOTIFICATION_CONTROLLER_CLASS, false, classLoader);
+            if (!sHookedNotificationClasses.add(cls)) return;
             for (Method m : cls.getDeclaredMethods()) {
                 if (!"setUpDynamicIslandDataBundle".equals(m.getName())) continue;
                 Class<?>[] pts = m.getParameterTypes();
@@ -280,8 +282,7 @@ public class SystemUiHook {
     private void hookDynamicIslandShaderFeature(ClassLoader classLoader) {
         try {
             Class<?> cls = Class.forName(DYNAMIC_FEATURE_CONFIG_CLASS, false, classLoader);
-            String clsName = cls.getName();
-            if (!sHookedShaderFeatureClasses.add(clsName)) return;
+            if (!sHookedGlowClasses.add(cls)) return;
             for (Method m : cls.getDeclaredMethods()) {
                 if (!"getFEATURE_DYNAMIC_ISLAND_SHADER".equals(m.getName())) continue;
                 if (m.getParameterTypes().length != 0) continue;
@@ -310,8 +311,7 @@ public class SystemUiHook {
     private void hookBigIslandAnimationState(ClassLoader classLoader) {
         try {
             Class<?> cls = Class.forName(DYNAMIC_ISLAND_ANIMATION_CONTROLLER_CLASS, false, classLoader);
-            String clsName = cls.getName();
-            if (!sHookedAnimationControllerClasses.add(clsName)) return;
+            if (!sHookedGlowClasses.add(cls)) return;
             for (Method m : cls.getDeclaredMethods()) {
                 if (!"onStateChange".equals(m.getName())) continue;
                 Class<?>[] pts = m.getParameterTypes();
@@ -407,10 +407,9 @@ public class SystemUiHook {
 
     private void hookGlowEffectStartColor(ClassLoader classLoader) {
         try {
-            refreshGlowPrefsCache(true);
             Class<?> glowCls = Class.forName(DYNAMIC_GLOW_EFFECT_VIEW_CLASS, false, classLoader);
-            String clsName = glowCls.getName();
-            if (!sHookedGlowEffectViewClasses.add(clsName)) return;
+            if (!sHookedGlowClasses.add(glowCls)) return;
+            refreshGlowPrefsCache(true);
             for (Method m : glowCls.getDeclaredMethods()) {
                 if (!"startGlowEffect$miui_dynamicisland_release".equals(m.getName())
                         && !"startGlowEffect".equals(m.getName())) {
@@ -602,73 +601,90 @@ public class SystemUiHook {
         }
     }
 
-    private void hookPluginClassLoaderBridge(ClassLoader classLoader) {
-        if (!sLoadClassHooked) {
-            synchronized (SystemUiHook.class) {
-                if (!sLoadClassHooked) {
-                    try {
-                        findAndHookMethod("java.lang.ClassLoader", classLoader,
-                                "loadClass", String.class, boolean.class, new XC_MethodHook() {
-                                    @Override
-                                    protected void afterHookedMethod(MethodHookParam param) {
-                                        if (!(param.thisObject instanceof ClassLoader)) return;
-                                        if (param.args == null || param.args.length == 0) return;
-                                        Object nameObj = param.args[0];
-                                        if (!(nameObj instanceof String)) return;
-                                        String name = (String) nameObj;
-                                        ClassLoader hit = (ClassLoader) param.thisObject;
-                                        if (!isFocusModuleClassName(name)) return;
-                                        scheduleInstallHooksForClassLoader(hit);
-                                    }
-                                });
-                        sLoadClassHooked = true;
-                    } catch (Throwable t) {
-                        XposedBridge.log(TAG + ": hook ClassLoader#loadClass bridge failed -> " + t.getMessage());
-                    }
+    private void hookPluginClassLoaderBridge(ClassLoader hostLoader) {
+        try {
+            Class<?> baseDex = Class.forName("dalvik.system.BaseDexClassLoader", false, hostLoader);
+            for (Constructor<?> constructor : baseDex.getDeclaredConstructors()) {
+                Class<?>[] types = constructor.getParameterTypes();
+                if (types.length == 0 || types[0] != String.class) continue;
+                hookPluginBridgeMember(constructor, hostLoader);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": BaseDexClassLoader bridge unavailable -> " + t.getMessage());
+        }
+        try {
+            Class<?> pluginInstance = Class.forName(PLUGIN_INSTANCE_CLASS, false, hostLoader);
+            for (Method method : pluginInstance.getDeclaredMethods()) {
+                if ("loadPlugin".equals(method.getName())) {
+                    hookPluginBridgeMember(method, hostLoader);
                 }
             }
+        } catch (Throwable t) {
+            swallowOptionalHookFailure(t);
         }
-        if (!sBaseDexCtorHooked) {
-            synchronized (SystemUiHook.class) {
-                if (!sBaseDexCtorHooked) {
+    }
+
+    private void hookPluginBridgeMember(Executable member, ClassLoader hostLoader) {
+        if (!sPluginBridgeHooks.add(member)) return;
+        try {
+            member.setAccessible(true);
+            XposedBridge.hookMethod(member, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.hasThrowable()) return;
                     try {
-                        Class<?> baseDex = Class.forName("dalvik.system.BaseDexClassLoader", false, classLoader);
-                        for (Constructor<?> c : baseDex.getDeclaredConstructors()) {
-                            c.setAccessible(true);
-                            XposedBridge.hookMethod(c, new XC_MethodHook() {
-                                @Override
-                                protected void afterHookedMethod(MethodHookParam param) {
-                                    if (!(param.thisObject instanceof ClassLoader)) return;
-                                    ClassLoader cl = (ClassLoader) param.thisObject;
-                                    if (!isLikelyPluginClassLoader(cl)) return;
-                                    scheduleInstallHooksForClassLoader(cl);
-                                }
-                            });
+                        ClassLoader loader;
+                        if (member instanceof Constructor<?>) {
+                            if (!(param.thisObject instanceof ClassLoader)
+                                    || !(param.args[0] instanceof String)
+                                    || !isPluginDexPath((String) param.args[0])) return;
+                            loader = (ClassLoader) param.thisObject;
+                        } else {
+                            loader = extractPluginClassLoader(param.thisObject, param.getResult());
                         }
-                        sBaseDexCtorHooked = true;
+                        if (loader == null || loader == hostLoader || loader.getParent() == null) return;
+                        scheduleInstallHooksForClassLoader(loader);
                     } catch (Throwable t) {
-                        XposedBridge.log(TAG + ": hook BaseDexClassLoader bridge failed -> " + t.getMessage());
+                        swallowOptionalHookFailure(t);
                     }
                 }
-            }
+            });
+        } catch (Throwable t) {
+            sPluginBridgeHooks.remove(member);
+            XposedBridge.log(TAG + ": plugin bridge failed for " + member + " -> " + t.getMessage());
         }
     }
 
-    private boolean isFocusModuleClassName(String name) {
-        if (TextUtils.isEmpty(name)) return false;
-        return name.startsWith("miui.systemui.notification.focus.moduleV3.")
-                || name.startsWith("miui.systemui.notification.focus.templateV3.")
-                || name.startsWith("miui.systemui.dynamicisland.");
+    private static boolean isPluginDexPath(String dexPath) {
+        String path = dexPath.toLowerCase(Locale.ROOT);
+        return path.contains("miuisystemuiplugin")
+                || path.contains("/systemuiplugin.apk")
+                || path.contains(PLUGIN_PACKAGE)
+                || path.contains("sysui_component")
+                || path.contains("systemui_component");
     }
 
-    private boolean isLikelyPluginClassLoader(ClassLoader cl) {
-        if (cl == null) return false;
-        String s = String.valueOf(cl);
-        if (TextUtils.isEmpty(s)) return false;
-        String lower = s.toLowerCase();
-        return lower.contains("sysui_component")
-                || lower.contains("miui.systemui.plugin")
-                || lower.contains("systemui_component");
+    private static ClassLoader extractPluginClassLoader(Object instance, Object loadResult) {
+        if (instance == null) return null;
+        Object packageName = invokeNoArg(instance, "getPackage");
+        if (!(packageName instanceof String)) {
+            Object component = invokeNoArg(instance, "getComponentName");
+            if (component == null) component = getFieldValue(instance, "mComponentName");
+            if (component instanceof ComponentName) {
+                packageName = ((ComponentName) component).getPackageName();
+            }
+        }
+        if (packageName instanceof String && !PLUGIN_PACKAGE.equals(packageName)) return null;
+        Object context = invokeNoArg(instance, "getPluginContext");
+        if (context == null) context = getFieldValue(instance, "mPluginContext");
+        if (context instanceof Context && PLUGIN_PACKAGE.equals(((Context) context).getPackageName())) {
+            return ((Context) context).getClassLoader();
+        }
+        if (!PLUGIN_PACKAGE.equals(packageName)) return null;
+        Object plugin = invokeNoArg(instance, "getPlugin");
+        if (plugin == null) plugin = getFieldValue(instance, "mPlugin");
+        if (plugin == null) plugin = loadResult;
+        return plugin == null ? null : plugin.getClass().getClassLoader();
     }
 
     private static void swallowOptionalHookFailure(Throwable t) {
@@ -680,8 +696,7 @@ public class SystemUiHook {
         try {
             refreshGlowPrefsCache(true);
             Class<?> shaderCls = Class.forName(LIGHT_BG_SHADER_CLASS, false, classLoader);
-            String clsName = shaderCls.getName();
-            if (!sHookedLightBgShaderClasses.add(clsName)) return;
+            if (!sHookedGlowClasses.add(shaderCls)) return;
             Constructor<?>[] constructors = shaderCls.getDeclaredConstructors();
             for (Constructor<?> c : constructors) {
                 c.setAccessible(true);
@@ -1787,6 +1802,13 @@ public class SystemUiHook {
 
     private void hookIslandExpandedView(ClassLoader classLoader) {
         try {
+            Class<?> content = Class.forName(FOCUS_CONTENT_CLASS, false, classLoader);
+            if (!sHookedNotificationClasses.add(content)) return;
+        } catch (Throwable t) {
+            swallowOptionalHookFailure(t);
+            return;
+        }
+        try {
             findAndHookMethod(FOCUS_CONTENT_CLASS, classLoader,
                     "setIslandExpandedView", View.class, new XC_MethodHook() {
                         @Override
@@ -1828,8 +1850,12 @@ public class SystemUiHook {
         hookFocusSetter(classLoader, "setTinyViewKeyguardDark");
         hookFocusViewMapSetter(classLoader);
         hookFocusKeySetter(classLoader);
+    }
 
+    private void hookDeviceNotification(ClassLoader classLoader) {
         try {
+            Class<?> listener = Class.forName(DEVICE_LISTENER_CLASS, false, classLoader);
+            if (!sHookedNotificationClasses.add(listener)) return;
             findAndHookMethod(DEVICE_LISTENER_CLASS, classLoader,
                     "handleDeviceNotification", Bundle.class, DEVICE_MODEL_CLASS,
                     new XC_MethodHook() {
@@ -1944,8 +1970,7 @@ public class SystemUiHook {
             Object content = invokeGetContent(controller);
             if (content == null) return;
             Class<?> cls = content.getClass();
-            String clsName = cls.getName();
-            if (!sHookedIslandContentClasses.add(clsName)) return;
+            if (!sHookedIslandContentClasses.add(cls)) return;
 
             Class<?> cur = cls;
             while (cur != null) {

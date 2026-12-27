@@ -4,27 +4,27 @@ on:
   push:
     branches:
       - "main"
-    paths:
-      - "app/**"
-      - "gradle/**"
-      - "gradlew"
-      - "gradlew.bat"
-      - "build.gradle"
-      - "settings.gradle"
-      - "gradle.properties"
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   debug-check:
+    if: github.event.deleted == false && startsWith(github.event.head_commit.message, 'release')
     runs-on: ubuntu-latest
-    concurrency:
-      group: release-${{ github.ref }}
-      cancel-in-progress: true
+    outputs:
+      publish: ${{ steps.message.outputs.publish }}
 
     steps:
+      - name: Check exact lowercase release prefix
+        id: message
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [[ "$COMMIT_MESSAGE" == release* ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -73,7 +73,11 @@ jobs:
 
   build-release:
     needs: debug-check
+    if: needs.debug-check.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout

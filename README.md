@@ -145,7 +145,7 @@ python build/build.py
 ### CI / 发布（GitHub Actions）
 
 - `CI Debug Build`：执行 `./gradlew --no-daemon clean assembleDebug`
-- `Release Build & Publish`：先跑 `debug-check`，通过后再执行 `assembleRelease` 并发布 release
+- `Release Build & Publish` 在推送到 `main` 时检查最新一条提交消息。以小写 `release` 开头（例如 `release: 修复 SystemUI 卡顿`）且 `debug-check` 通过后，自动构建签名 APK、打标签并发布 GitHub Release。支持使用空提交发版。
 
 ### CI Release 所需 Secrets
 

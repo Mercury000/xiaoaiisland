@@ -23,7 +23,6 @@ import com.xzakota.hyper.notification.island.template.IslandTemplate;
 
 import org.json.JSONObject;
 
-import java.util.Calendar;
 import java.util.Locale;
 
 final class IslandContentBuilder {
@@ -56,15 +55,19 @@ final class IslandContentBuilder {
         final String classroom;
         final String sectionRange;
         final String teacher;
+        final long startMs;
+        final long endMs;
 
         CourseSnapshot(String courseName, String startTime, String endTime,
-                       String classroom, String sectionRange, String teacher) {
+                       String classroom, String sectionRange, String teacher, long startMs, long endMs) {
             this.courseName = safeStr(courseName);
             this.startTime = safeStr(startTime);
             this.endTime = safeStr(endTime);
             this.classroom = safeStr(classroom);
             this.sectionRange = safeStr(sectionRange);
             this.teacher = safeStr(teacher);
+            this.startMs = startMs;
+            this.endMs = endMs;
         }
     }
 
@@ -104,8 +107,8 @@ final class IslandContentBuilder {
     static Bundle build(CourseSnapshot info, int state, SharedPreferences prefs, BuildOptions options) {
         if (info == null || options == null) return new Bundle();
         try {
-            long startMs = computeClassStartMs(info.startTime);
-            long endMs = computeClassStartMs(info.endTime);
+            long startMs = info.startMs;
+            long endMs = info.endMs;
             long now = System.currentTimeMillis();
             boolean isFinished = state == STATE_FINISHED;
             boolean isActive = state != STATE_COUNTDOWN;
@@ -631,23 +634,6 @@ final class IslandContentBuilder {
         if (state == STATE_ELAPSED) return ConfigDefaults.STAGE_ACTIVE;
         if (state == STATE_FINISHED) return ConfigDefaults.STAGE_POST;
         return ConfigDefaults.STAGE_PRE;
-    }
-
-    private static long computeClassStartMs(String startTime) {
-        if (startTime == null || startTime.isEmpty()) return -1;
-        try {
-            String[] parts = startTime.split(":");
-            int h = Integer.parseInt(parts[0].trim());
-            int m = Integer.parseInt(parts[1].trim());
-            Calendar cal = Calendar.getInstance();
-            cal.set(Calendar.HOUR_OF_DAY, h);
-            cal.set(Calendar.MINUTE, m);
-            cal.set(Calendar.SECOND, 0);
-            cal.set(Calendar.MILLISECOND, 0);
-            return cal.getTimeInMillis();
-        } catch (Throwable ignored) {
-            return -1;
-        }
     }
 
     private static String safeStr(String s) {

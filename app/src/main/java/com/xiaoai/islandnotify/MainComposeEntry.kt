@@ -71,6 +71,7 @@ import dev.lackluster.hyperx.compose.preference.PreferenceGroup
 import dev.lackluster.hyperx.compose.preference.SwitchPreference
 import dev.lackluster.hyperx.compose.preference.TextPreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -80,6 +81,8 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Button
@@ -486,6 +489,7 @@ private class SettingsComposeState {
     var timeoutState by mutableStateOf(TimeoutUiState())
     var courseDataSource by mutableStateOf("xiaoai")
     var reminderMinutes by mutableStateOf("15")
+    var calibration by mutableStateOf(CourseTimeCalibration.NONE)
     var repostEnabled by mutableStateOf(true)
     var muteEnabled by mutableStateOf(false)
     var muteMinsBefore by mutableStateOf("0")
@@ -609,6 +613,7 @@ private class SettingsComposeState {
         timeoutState = readTimeoutState(prefs)
         courseDataSource = PrefsAccess.readConfigString(prefs, "course_data_source", "xiaoai")
         reminderMinutes = PrefsAccess.readConfigInt(prefs, "reminder_minutes_before", 15).toString()
+        calibration = CourseTimeCalibration.read(prefs)
         repostEnabled = PrefsAccess.readConfigBool(prefs, "repost_enabled", true)
         muteEnabled = PrefsAccess.readConfigBool(prefs, "mute_enabled", false)
         muteMinsBefore = PrefsAccess.readConfigInt(prefs, "mute_mins_before", 0).toString()
@@ -741,7 +746,7 @@ private fun HomeEntryPage(
                 ) { onOpen(AppRoute.Timeout) }
                 TextPreference(
                     title = "课前提醒",
-                    summary = "配置数据源及提前提醒分钟数与补发策略",
+                    summary = "配置课程数据源、提前提醒、补发和时间校准",
                 ) { onOpen(AppRoute.Reminder) }
                 TextPreference(
                     title = "上课免打扰",
@@ -1854,7 +1859,7 @@ private fun ReminderCard(activity: MainActivity, state: SettingsComposeState) {
         key = "hint_reminder",
         text = "自定义设置通知发送时机",
     )
-    PreferenceGroup(first = true, last = true) {
+    PreferenceGroup(first = true) {
         Column(modifier = Modifier.fillMaxWidth()) {
             DropDownPreference(
                 title = "课程数据源",
@@ -1895,8 +1900,9 @@ private fun ReminderCard(activity: MainActivity, state: SettingsComposeState) {
             )
         }
     }
+    TimeCalibrationGroup(activity, state)
     if (showReminderPicker) {
-        MiuixMinutePickerDialog(
+        MiuixNumberPickerDialog(
             title = "提前提醒",
             initialValue = state.reminderMinutes.toIntOrNull() ?: 15,
             minValue = 0,
@@ -1910,6 +1916,82 @@ private fun ReminderCard(activity: MainActivity, state: SettingsComposeState) {
         )
     }
 }
+
+@Composable
+private fun TimeCalibrationGroup(activity: MainActivity, state: SettingsComposeState) {
+    val calibration = state.calibration
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    var editDaily by remember { mutableStateOf<Boolean?>(null) }
+    var showReset by remember { mutableStateOf(false) }
+    LaunchedEffect(calibration) {
+        while (true) {
+            today = LocalDate.now()
+            val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
+            delay((midnight.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1L))
+        }
+    }
+    val offset = calibration.offsetOn(today)
+    fun save(value: CourseTimeCalibration) {
+        activity.uiEditConfigPrefs().putString(CourseTimeCalibration.KEY, value.encode()).apply()
+        state.calibration = value
+    }
+
+    PreferenceGroup(title = "时间校准", last = true) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            TextPreference(
+                title = "今日偏移",
+                summary = "铃声比课表晚选正数，早选负数",
+                value = signedSeconds(offset),
+                onClick = { editDaily = false },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            TextPreference(
+                title = "每日偏移",
+                summary = "从明天起每天累加，设为 0 停止累加",
+                value = signedSeconds(calibration.dailySeconds),
+                onClick = { editDaily = true },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            TextPreference(
+                title = "重置偏移",
+                summary = "将今日偏移归零，保留每日偏移",
+                onClick = { showReset = true },
+            )
+        }
+    }
+    editDaily?.let { daily ->
+        val limit = if (daily) CourseTimeCalibration.MAX_DAILY_SECONDS else maxOf(3600, kotlin.math.abs(offset))
+        MiuixNumberPickerDialog(
+            title = if (daily) "每日偏移" else "今日偏移",
+            initialValue = if (daily) calibration.dailySeconds else offset,
+            minValue = -limit,
+            maxValue = limit,
+            label = ::signedSeconds,
+            onDismiss = { editDaily = null },
+            onConfirm = { seconds ->
+                val date = LocalDate.now()
+                save(if (daily) calibration.withDailyOffset(date, seconds) else calibration.withOffset(date, seconds))
+                editDaily = null
+            },
+        )
+    }
+    HyperAlertDialog(
+        visible = showReset,
+        title = "重置偏移",
+        message = "确定将今日偏移重置为 0 秒吗？每日偏移将保留。",
+        mode = AlertDialogMode.NegativeAndPositive,
+        negativeText = "取消",
+        positiveText = "重置",
+        onDismissRequest = { showReset = false },
+        onNegativeButton = { showReset = false },
+        onPositiveButton = {
+            save(calibration.withOffset(LocalDate.now(), 0))
+            showReset = false
+        },
+    )
+}
+
+private fun signedSeconds(seconds: Int) = if (seconds > 0) "+$seconds 秒" else "$seconds 秒"
 
 @Composable
 private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
@@ -2058,7 +2140,7 @@ private fun MinuteEditor(
         onClick = { showMinutePicker = true },
     )
     if (showMinutePicker) {
-        MiuixMinutePickerDialog(
+        MiuixNumberPickerDialog(
             title = label,
             initialValue = current,
             minValue = safeMin,
@@ -3440,17 +3522,17 @@ private fun MiuixDurationPickerDialog(
 }
 
 @Composable
-private fun MiuixMinutePickerDialog(
+private fun MiuixNumberPickerDialog(
     title: String,
     initialValue: Int,
     minValue: Int = 0,
     maxValue: Int = 60,
+    label: (Int) -> String = { "$it 分钟" },
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    val lower = minValue.coerceAtLeast(0)
-    val upper = maxOf(lower, maxValue)
-    var minute by remember(initialValue, lower, upper) { mutableIntStateOf(initialValue.coerceIn(lower, upper)) }
+    val range = minValue..maxOf(minValue, maxValue)
+    var selected by remember(initialValue, range) { mutableIntStateOf(initialValue.coerceIn(range)) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
         unselectedTextColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
@@ -3461,10 +3543,10 @@ private fun MiuixMinutePickerDialog(
         onDismissRequest = onDismiss,
     ) {
         NumberPicker(
-            value = minute,
-            onValueChange = { minute = it.coerceIn(lower, upper) },
-            range = lower..upper,
-            label = { "$it 分钟" },
+            value = selected,
+            onValueChange = { selected = it.coerceIn(range) },
+            range = range,
+            label = label,
             modifier = Modifier.fillMaxWidth(),
             colors = pickerColors,
         )
@@ -3481,7 +3563,7 @@ private fun MiuixMinutePickerDialog(
                 text = "确定",
                 minHeight = 50.dp,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = { onConfirm(minute) },
+                onClick = { onConfirm(selected) },
             )
         }
     }

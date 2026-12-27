@@ -222,6 +222,7 @@ final class ConfigDefaults {
                 || "migration_config_v2_done".equals(key)
                 || KEY_NOTIF_DISMISS_TRIGGER.equals(key)) return true;
         return "reminder_minutes_before".equals(key)
+                || CourseTimeCalibration.KEY.equals(key)
                 || "mute_enabled".equals(key)
                 || "mute_mins_before".equals(key)
                 || "unmute_enabled".equals(key)

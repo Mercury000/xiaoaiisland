@@ -18,6 +18,9 @@ import androidx.core.content.ContextCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.time.LocalDate;
+
+import com.xiaoai.islandnotify.IslandContentBuilder.CourseSnapshot;
 import com.xiaoai.islandnotify.modernhook.XC_MethodHook;
 import com.xiaoai.islandnotify.modernhook.XposedBridge;
 
@@ -61,6 +64,9 @@ public class MainHook {
     private static final String PIC_KEY_SHARE = "miui.focus.pic_share";
     /** 测试通知专用标记：用于避免被“旧课表残留精确清理”误删 */
     private static final String KEY_TEST_NOTIF_MARKER = "xiaoai.test.manual_notification";
+    private static final String KEY_COURSE_START_MS = "xiaoai.course.start_ms";
+    private static final String KEY_COURSE_END_MS = "xiaoai.course.end_ms";
+    private static final String KEY_COURSE_ALARM_ID = "xiaoai.course.alarm_id";
     /** voiceassist Manifest 中已声明的 Service，用于 AlarmManager 在进程死后强制拉起 */
     private static final String UPLOAD_STATE_SERVICE = "com.xiaomi.voiceassistant.UploadStateService";
 
@@ -194,6 +200,7 @@ public class MainHook {
     private final java.util.Set<Integer> mScheduledMuteIds = new java.util.HashSet<>();
     /** API 101 remote prefs 监听（示例同款能力） */
     private SharedPreferences mObservedRemotePrefs;
+    private CourseTimeCalibration mCalibration = CourseTimeCalibration.NONE;
     private SharedPreferences.OnSharedPreferenceChangeListener mRemotePrefsListener;
 
     /** 辅助方法：持久化已调度的 ID 集合到 SP */
@@ -366,13 +373,8 @@ public class MainHook {
                         String action = intent == null ? null : intent.getAction();
                         if (dispatchSimpleAction(context, intent, action)) return;
                         if (ACTION_ISLAND_UPDATE.equals(action)) {
-                            String courseName = safeStr(intent.getStringExtra("course_name"));
-                            String startTime  = safeStr(intent.getStringExtra("start_time"));
-                            String endTime    = safeStr(intent.getStringExtra("end_time"));
-                            String classroom  = safeStr(intent.getStringExtra("classroom"));
-                            String sectionRange = safeStr(intent.getStringExtra("section_range"));
-                            String teacher = safeStr(intent.getStringExtra("teacher"));
-                            CourseInfo info   = new CourseInfo(courseName, startTime, endTime, classroom, sectionRange, teacher);
+                            CourseSnapshot info = readCourseSnapshot(intent);
+                            String courseName = info.courseName;
                             int state         = intent.getIntExtra("state", STATE_ELAPSED);
                             String channelId  = safeStr(intent.getStringExtra("channel_id"));
                             String tag        = intent.getStringExtra("notif_tag");
@@ -383,13 +385,17 @@ public class MainHook {
                             // 找到当前活跃通知以复用其图标和 intent
                             Notification src = null;
                             for (StatusBarNotification sbn : nm.getActiveNotifications()) {
-                                if (sbn.getId() == id) {
+                                if (sbn.getId() == id && java.util.Objects.equals(sbn.getTag(), tag)) {
                                     src = sbn.getNotification();
                                     break;
                                 }
                             }
                             if (src == null) {
                                 XposedBridge.log(TAG + ": 闹钟回调时通知已消失，跳过 state=" + state);
+                                return;
+                            }
+                            // 校准时，旧闹钟可能已经进入广播队列。
+                            if (src.extras != null && src.extras.getLong(KEY_COURSE_START_MS, info.startMs) != info.startMs) {
                                 return;
                             }
                             // 连续课程防竞争：若此通知已被新课接管，拒绝旧课陈旧的 STATE_FINISHED 广播
@@ -479,8 +485,12 @@ public class MainHook {
                             }
                             sLastTestNotifId = tNotifId;
                             sLastTestNotifTag = tNotifTag;
-                            XposedBridge.log(TAG + ": 即将发出测试通知 → " + tCourseName + " @" + tStartTime);
-                            CourseInfo tInfo = new CourseInfo(tCourseName, tStartTime, tEndTime, tClassroom, tSection, tTeacher);
+                            // 测试通知使用测试页指定的时间，不套用学校铃声偏移。
+                            LocalDate today = LocalDate.now();
+                            CourseSnapshot tInfo = new CourseSnapshot(tCourseName, tStartTime, tEndTime,
+                                    tClassroom, tSection, tTeacher,
+                                    intent.getLongExtra("start_ms", CourseTimeCalibration.timeMillis(today, tStartTime, 0)),
+                                    intent.getLongExtra("end_ms", CourseTimeCalibration.timeMillis(today, tEndTime, 0)));
                             applyIslandParams(context, tNotif, tInfo, tNotifId, tNotifTag);
                             tnm.notify(tNotifTag, tNotifId, tNotif);
                             XposedBridge.log(TAG + ": 已在目标进程发出测试通知 id=" + tNotifId);
@@ -535,12 +545,11 @@ public class MainHook {
                             }
                         } else if (ACTION_COURSE_REMINDER.equals(action)) {
                             // AlarmManager 触发课前提醒 → 在 voiceassist 进程构造通知
-                            String crName  = safeStr(intent.getStringExtra("course_name"));
-                            String crStart = safeStr(intent.getStringExtra("start_time"));
-                            String crEnd   = safeStr(intent.getStringExtra("end_time"));
-                            String crRoom  = safeStr(intent.getStringExtra("classroom"));
-                            String crSection = safeStr(intent.getStringExtra("section_range"));
-                            String crTeacher = safeStr(intent.getStringExtra("teacher"));
+                            CourseSnapshot crInfo = readCourseSnapshot(intent);
+                            String crName = crInfo.courseName;
+                            String crStart = crInfo.startTime;
+                            String crEnd = crInfo.endTime;
+                            String crRoom = crInfo.classroom;
                             int    crId    = intent.getIntExtra("notif_id", 2001);
                             boolean crConsecutive = intent.getBooleanExtra("consecutive", false);
 
@@ -550,12 +559,16 @@ public class MainHook {
 
                             // ── 连续课程：直接更新现有岛，避免双岛并存 ────────────────────
                             if (crConsecutive) {
+                                int previousId = intent.getIntExtra("previous_alarm_id", -1);
                                 android.service.notification.StatusBarNotification prevSbn = null;
                                 for (android.service.notification.StatusBarNotification sbn
                                         : crnm.getActiveNotifications()) {
                                     android.app.Notification sn = sbn.getNotification();
-                                    // 找到我们注入过岛参数或带有课程标记的活跃通知
-                                    if (sn.extras != null
+                                    // 校时可能让多节课同时处于提醒窗口，只接管对应的上一节课。
+                                    if (previousId >= 0 && sn.extras != null
+                                            && sn.extras.getInt(KEY_COURSE_ALARM_ID,
+                                                mNotifAutomationById.getOrDefault(sbn.getId(), sbn.getId())) != previousId) continue;
+                                    if (sn.extras != null && !sn.extras.getBoolean(KEY_TEST_NOTIF_MARKER)
                                             && (sn.extras.containsKey(KEY_FOCUS_PARAM)
                                                 || sn.extras.containsKey("xiaoai.test.course_name"))) {
                                         prevSbn = sbn;
@@ -563,10 +576,6 @@ public class MainHook {
                                     }
                                 }
                                 if (prevSbn != null) {
-                                    // 用新课程信息直接更新现有岛（STATE_COUNTDOWN），无新通知声音
-                                    CourseInfo newInfo = new CourseInfo(crName, crStart, crEnd, crRoom, crSection, crTeacher);
-                                    SharedPreferences crPrefs = context.getSharedPreferences(
-                                            PREFS_NAME, Context.MODE_PRIVATE);
                                     int    prevId  = prevSbn.getId();
                                     String prevTag = prevSbn.getTag();
                                     // ① 更新所有权：阻止旧课陈旧的 STATE_FINISHED 广播在新课更新后覆写岛
@@ -604,7 +613,7 @@ public class MainHook {
                                     // 必须更换 ID 才能让系统认为这是一个全新的重要通知，从而触发下推和灵动岛展开
                                     int newId = buildConsecutiveNotifId(crName, crStart, crEnd, crRoom);
                                     // 展示用 newId；自动化/逃课按规范 crId 登记（与调度/静音闹钟一致）
-                                    applyIslandParams(context, jumpNotif, newInfo, newId, prevTag, crId);
+                                    applyIslandParams(context, jumpNotif, crInfo, newId, prevTag, crId);
                                     
                                     // 取消旧的通知，发送新的
                                     if (prevTag != null) {
@@ -616,36 +625,6 @@ public class MainHook {
                                     }
                                     // 正常情况 prevId≠newId；防御重复广播极端情形下二者相等时误删刚写的新映射
                                     if (prevId != newId) mNotifAutomationById.remove(prevId);
-                                    // 为新课程调度 STATE_ELAPSED / STATE_FINISHED
-                                    // reqCode 使用 newId
-                                    long crStartMs = computeClassStartMs(crStart);
-                                    long crEndMs   = computeClassStartMs(crEnd);
-                                    long nowCr     = System.currentTimeMillis();
-                                    if (crStartMs > nowCr) {
-                                        // 还没上课，调度 alarm
-                                        MainHook.this.scheduleIslandAlarm(context, newInfo,
-                                                STATE_ELAPSED, CR_CH, prevTag, newId, crStartMs, crId);
-                                    } else {
-                                        // 0 间隔连续课程：trigger 触发时已到上课时间，立即刷为"上课中"
-                                        XposedBridge.log(TAG + ": [连续课程] crStartMs 已过，立即刷 STATE_ELAPSED");
-                                        sendIslandUpdate(newInfo, STATE_ELAPSED, context,
-                                                CR_CH,
-                                                jumpNotif, crnm,
-                                                prevTag, newId, crId, crPrefs);
-                                    }
-                                    if (crEndMs > nowCr) {
-                                        MainHook.this.scheduleIslandAlarm(context, newInfo,
-                                                STATE_FINISHED, CR_CH, prevTag, newId, crEndMs, crId);
-                                    } else {
-                                        // 下课时间也已过（极端情况，补发 STATE_FINISHED）
-                                        XposedBridge.log(TAG + ": [连续课程] crEndMs 已过，立即刷 STATE_FINISHED");
-                                        sendIslandUpdate(newInfo, STATE_FINISHED, context,
-                                                CR_CH,
-                                                jumpNotif, crnm,
-                                                prevTag, newId, crId, crPrefs);
-                                    }
-                                    scheduleNotifCancelAlarms(context, crPrefs, prevTag, newId,
-                                            nowCr, crStartMs, crEndMs);
                                     XposedBridge.log(TAG + ": [连续课程] 岛已更新 → " + crName
                                             + " oldId=" + prevId + " newId=" + newId);
                                     return; // 不再发新通知
@@ -673,7 +652,6 @@ public class MainHook {
                             crNotif.extras.putString("xiaoai.test.start_time",  crStart);
                             crNotif.extras.putString("xiaoai.test.end_time",    crEnd);
                             crNotif.extras.putString("xiaoai.test.classroom",   crRoom);
-                            CourseInfo crInfo = new CourseInfo(crName, crStart, crEnd, crRoom, crSection, crTeacher);
                             applyIslandParams(context, crNotif, crInfo, crId, null);
                             crnm.notify(crId, crNotif);
                             XposedBridge.log(TAG + ": 课前提醒通知已发送 → " + crName + " @" + crStart);
@@ -852,6 +830,15 @@ public class MainHook {
             if (cancelId == -1) return true;
             android.app.NotificationManager nm =
                     context.getSystemService(android.app.NotificationManager.class);
+            if (intent.hasExtra(KEY_COURSE_START_MS)) {
+                long expected = intent.getLongExtra(KEY_COURSE_START_MS, -1);
+                for (StatusBarNotification sbn : nm.getActiveNotifications()) {
+                    if (sbn.getId() != cancelId || !java.util.Objects.equals(sbn.getTag(), cancelTag)) continue;
+                    Bundle extras = sbn.getNotification().extras;
+                    if (extras != null && extras.getLong(KEY_COURSE_START_MS, expected) != expected) return true;
+                    break;
+                }
+            }
             if (cancelTag != null) nm.cancel(cancelTag, cancelId);
             else                   nm.cancel(cancelId);
             mNotifCourseOwner.remove(cancelId);
@@ -1089,6 +1076,10 @@ public class MainHook {
      *                   仅重新调度未来闹钟，避免重复触发岛动画。
      */
     private void scheduleTodayCourseReminders(Context ctx, String cachedBeanJson, boolean skipRepost) {
+        scheduleTodayCourseReminders(ctx, cachedBeanJson, skipRepost, 0);
+    }
+
+    private void scheduleTodayCourseReminders(Context ctx, String cachedBeanJson, boolean skipRepost, long advancedMs) {
         try {
             final String beanJson;
             if (cachedBeanJson != null) {
@@ -1113,18 +1104,15 @@ public class MainHook {
             mScheduledAlarmIds.clear();
             java.util.Set<Integer> validAlarmIds = new java.util.HashSet<>();
 
-            java.text.SimpleDateFormat holidayFmt =
-                    new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
-            String todayDateStr = holidayFmt.format(new java.util.Date());
+            LocalDate today = LocalDate.now();
+            String todayDateStr = today.toString();
             if (HolidayManager.isHoliday(ctx, todayDateStr)) {
                 XposedBridge.log(TAG + ": 今日 " + todayDateStr + " 为节假日，跳过课前提醒调度");
                 return;
             }
             HolidayManager.HolidayEntry workSwapDay = HolidayManager.getWorkSwap(ctx, todayDateStr);
 
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            int calDay = cal.get(java.util.Calendar.DAY_OF_WEEK);
-            int todayDay = (calDay == java.util.Calendar.SUNDAY) ? 7 : (calDay - 1);
+            int todayDay = today.getDayOfWeek().getValue();
 
             CourseScheduleParser.ParsedSchedule parsed = CourseScheduleParser.parse(beanJson);
             int currentWeek = parsed.presentWeek;
@@ -1162,34 +1150,36 @@ public class MainHook {
             long nowMs = System.currentTimeMillis();
             long reminderMs = (long) reminderMinutes * 60_000L;
 
-            java.util.List<TodayCourseSlot> todaySlots = new java.util.ArrayList<>();
+            int offsetSeconds = CourseTimeCalibration.read(prefs).offsetOn(today);
+            java.util.List<CourseSnapshot> todaySlots = new java.util.ArrayList<>();
             for (CourseScheduleParser.CourseSlot course : parsed.courses) {
                 if (course.day != todayDay) continue;
                 if (!course.isInWeek(currentWeek)) continue;
-                long startMs = computeClassStartMs(course.startTime);
-                long endMs = computeClassStartMs(course.endTime);
+                long startMs = CourseTimeCalibration.timeMillis(today, course.startTime, offsetSeconds);
+                long endMs = CourseTimeCalibration.timeMillis(today, course.endTime, offsetSeconds);
                 if (startMs < 0 || endMs < 0) continue;
-                todaySlots.add(new TodayCourseSlot(course, startMs, endMs));
+                todaySlots.add(new CourseSnapshot(course.courseName, course.startTime, course.endTime,
+                        course.classroom, course.sectionRange, course.teacher, startMs, endMs));
             }
             todaySlots.sort((a, b) -> Long.compare(a.startMs, b.startMs));
 
+            android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
+            java.util.Map<Integer, StatusBarNotification> active = activeCourseNotifications(nm, today);
+            java.util.Map<Integer, CourseSnapshot> changed = new java.util.HashMap<>();
             mConsecutiveAnchors.clear();
             int scheduledCount = 0;
             int prevSlotAlarmId = -1;
             boolean prevSlotSkipped = false;
             for (int si = 0; si < todaySlots.size(); si++) {
-                TodayCourseSlot slot = todaySlots.get(si);
-                CourseScheduleParser.CourseSlot course = slot.slot;
-                long startMs = slot.startMs;
-                long endMs = slot.endMs;
-
-                String startTime = course.startTime;
-                String endTime = course.endTime;
-                String courseName = course.courseName;
-                String classroom = course.classroom;
-                String sectionRange = course.sectionRange;
-                String teacher = course.teacher;
-                CourseInfo info = new CourseInfo(courseName, startTime, endTime, classroom, sectionRange, teacher);
+                CourseSnapshot info = todaySlots.get(si);
+                long startMs = info.startMs;
+                long endMs = info.endMs;
+                String startTime = info.startTime;
+                String endTime = info.endTime;
+                String courseName = info.courseName;
+                String classroom = info.classroom;
+                String sectionRange = info.sectionRange;
+                String teacher = info.teacher;
 
                 int alarmId = buildCourseNotificationId(
                         courseName, startTime, endTime, classroom, sectionRange, teacher);
@@ -1234,29 +1224,21 @@ public class MainHook {
                     validAlarmIds.add(buildConsecutiveNotifId(courseName, startTime, endTime, classroom));
                 }
 
-                if (triggerMs <= nowMs) {
+                // 已展示的课程只静默校时，避免调晚后再次响铃。等连续课程锚点全部确定后再更新。
+                StatusBarNotification posted = active.get(alarmId);
+                if (posted != null) {
+                    Bundle extras = posted.getNotification().extras;
+                    if (extras.getInt(KEY_COURSE_ALARM_ID, -1) == alarmId
+                            && extras.getLong(KEY_COURSE_START_MS) != startMs) {
+                        changed.put(alarmId, info);
+                    }
+                    continue;
+                }
+                boolean justDue = nowMs < endMs && CourseTimeCalibration.crossedTrigger(triggerMs, nowMs, advancedMs);
+                if (triggerMs <= nowMs && !justDue) {
                     if (nowMs < endMs && !skipRepost && sRepostEnabled) {
-                        android.app.NotificationManager repostNm =
-                                ctx.getSystemService(android.app.NotificationManager.class);
-                        boolean alreadyPosted = false;
-                        if (repostNm != null) {
-                            // 连续课程的岛会被换发到派生 id，补发去重须同时识别：规范 id / 派生 id /
-                            // 运行时映射（覆盖发岛后课程字段再漂移、派生 id 与当前字段对不上的情形），
-                            // 否则在线岛会被误判为"未发"再补发一条，造成同课双岛。
-                            final int derivedId = buildConsecutiveNotifId(
-                                    courseName, startTime, endTime, classroom);
-                            for (android.service.notification.StatusBarNotification sbn
-                                    : repostNm.getActiveNotifications()) {
-                                int sid = sbn.getId();
-                                Integer autoId = mNotifAutomationById.get(sid);
-                                if (sid == alarmId || sid == derivedId
-                                        || (autoId != null && autoId.intValue() == alarmId)) {
-                                    alreadyPosted = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (!alreadyPosted) {
+                        int derivedId = buildConsecutiveNotifId(courseName, startTime, endTime, classroom);
+                        if (!active.containsKey(derivedId)) {
                             sendCourseReminderNow(ctx, info, alarmId);
                             String label = (nowMs < startMs) ? "[窗口内补发]" : "[上课中补发]";
                             XposedBridge.log(TAG + ": " + label + " " + courseName + " @" + startTime);
@@ -1268,8 +1250,13 @@ public class MainHook {
                     continue;
                 }
 
-                scheduleCourseReminderAlarm(ctx, info, triggerMs, alarmId, isConsecutive);
+                int previousId = isConsecutive && !prevSkipped ? prevAlarmId : -1;
+                scheduleCourseReminderAlarm(ctx, info, Math.max(nowMs, triggerMs), alarmId, previousId);
                 scheduledCount++;
+            }
+            for (java.util.Map.Entry<Integer, CourseSnapshot> entry : changed.entrySet()) {
+                int alarmId = entry.getKey();
+                refreshCalibratedIsland(ctx, nm, active.get(alarmId), entry.getValue(), alarmId, prefs);
             }
             XposedBridge.log(TAG + ": 今日课前提醒已调度 " + scheduledCount
                     + " 条（第" + currentWeek + " 周，提前 " + reminderMinutes + " 分钟）");
@@ -1278,6 +1265,29 @@ public class MainHook {
         } catch (Throwable e) {
             XposedBridge.log(TAG + ": scheduleTodayCourseReminders 失败 -> " + e.getMessage());
         }
+    }
+
+    private java.util.Map<Integer, StatusBarNotification> activeCourseNotifications(
+            android.app.NotificationManager nm, LocalDate today) {
+        java.util.Map<Integer, StatusBarNotification> active = new java.util.HashMap<>();
+        if (nm == null) return active;
+        long midnight = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        try {
+            for (StatusBarNotification sbn : nm.getActiveNotifications()) {
+                Bundle extras = sbn.getNotification().extras;
+                if (extras == null || extras.getBoolean(KEY_TEST_NOTIF_MARKER) || sbn.getPostTime() < midnight) continue;
+                if (!extras.containsKey(KEY_COURSE_ALARM_ID) && !extras.containsKey(KEY_FOCUS_PARAM)
+                        && !extras.containsKey("xiaoai.test.course_name")) continue;
+                // 兼容旧通知以及连续课程换发后的展示 ID。
+                int id = sbn.getId();
+                active.put(id, sbn);
+                int alarmId = extras.getInt(KEY_COURSE_ALARM_ID, mNotifAutomationById.getOrDefault(id, id));
+                active.put(alarmId, sbn);
+            }
+        } catch (RuntimeException e) {
+            XposedBridge.log(TAG + ": 读取在岛课程失败 → " + e.getMessage());
+        }
+        return active;
     }
 
     /**
@@ -1294,21 +1304,17 @@ public class MainHook {
 
     /**
      * 为单节课程注册一个 AlarmManager 精确唤醒闹钟（在 voiceassist 进程内）。
-     * @param isConsecutive 是否为连续课程（课间 < 提醒分钟数，触发时间为上节下课时刻）
+     * @param previousId 连续课程要接管的上一节课 ID，-1 表示独立发出。
      */
-    private void scheduleCourseReminderAlarm(Context ctx, CourseInfo info,
+    private void scheduleCourseReminderAlarm(Context ctx, CourseSnapshot info,
                                              long triggerMs, int alarmId,
-                                             boolean isConsecutive) {
+                                             int previousId) {
         try {
             Intent intent = createServiceIntent(ACTION_COURSE_REMINDER);
-            intent.putExtra("course_name",  info.courseName);
-            intent.putExtra("start_time",   info.startTime);
-            intent.putExtra("end_time",     info.endTime);
-            intent.putExtra("classroom",    info.classroom);
-            intent.putExtra("section_range", info.sectionRange);
-            intent.putExtra("teacher", info.teacher);
+            putCourseSnapshot(intent, info);
             intent.putExtra("notif_id",     alarmId);
-            intent.putExtra("consecutive",  isConsecutive);
+            intent.putExtra("consecutive", previousId >= 0);
+            intent.putExtra("previous_alarm_id", previousId);
             boolean scheduled = AlarmScheduler.scheduleAlarmClock(
                     ctx, intent, alarmId,
                     ACTION_COURSE_REMINDER, TARGET_PACKAGE, alarmId | 0x50000000,
@@ -1323,7 +1329,7 @@ public class MainHook {
             }
             long minsLeft = (triggerMs - System.currentTimeMillis()) / 60_000;
             XposedBridge.log(TAG + ": 闹钟已设(AlarmClock) " + info.courseName + " @" + info.startTime
-                    + (isConsecutive ? "（连续课程，上节下课触发）" : "")
+                    + (previousId >= 0 ? "（连续课程，上节下课触发）" : "")
                     + " 约 " + minsLeft + " 分钟后触发");
         } catch (Exception e) {
             XposedBridge.log(TAG + ": scheduleCourseReminderAlarm 失败 → " + e.getMessage());
@@ -1398,9 +1404,11 @@ public class MainHook {
     }
 
     /** 取消所有静音 / 取消静音闹钟。 */
-    private void cancelAllMuteAlarms(Context ctx) {
+    private void cancelAllMuteAlarms(Context ctx, boolean keepTest) {
         java.util.Set<Integer> idsToCancel = loadScheduledIds(ctx, KEY_SCHEDULED_MUTE_IDS);
         if (idsToCancel.isEmpty()) return;
+        int testId = sLastTestNotifId;
+        boolean retainedTest = keepTest && idsToCancel.remove(testId);
         try {
             for (int id : idsToCancel) {
                 for (String action : new String[]{ACTION_DO_MUTE, ACTION_DO_UNMUTE, ACTION_DO_DND_ON, ACTION_DO_DND_OFF}) {
@@ -1418,6 +1426,7 @@ public class MainHook {
         }
         synchronized (mScheduledMuteIds) {
             mScheduledMuteIds.clear();
+            if (retainedTest) mScheduledMuteIds.add(testId);
             saveScheduledIds(ctx, KEY_SCHEDULED_MUTE_IDS, mScheduledMuteIds);
         }
     }
@@ -1633,14 +1642,17 @@ public class MainHook {
      *                      仅重新调度未来闹钟。
      */
     private void scheduleTodayMuteAlarms(Context ctx, boolean skipImmediate) {
-        cancelAllMuteAlarms(ctx);
+        scheduleTodayMuteAlarms(ctx, skipImmediate, 0);
+    }
+
+    private void scheduleTodayMuteAlarms(Context ctx, boolean skipImmediate, long advancedMs) {
+        cancelAllMuteAlarms(ctx, advancedMs != 0);
         if (!sMuteEnabled && !sUnmuteEnabled && !sDndEnabled && !sUnDndEnabled) {
             return;
         }
         try {
-            java.text.SimpleDateFormat dateFmt =
-                    new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
-            String todayDateStr = dateFmt.format(new java.util.Date());
+            LocalDate today = LocalDate.now();
+            String todayDateStr = today.toString();
             if (HolidayManager.isHoliday(ctx, todayDateStr)) {
                 XposedBridge.log(TAG + ": 静音/勿扰：今日 " + todayDateStr + " 为节假日，跳过调度");
                 return;
@@ -1653,11 +1665,8 @@ public class MainHook {
                 return;
             }
 
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            int calDay = cal.get(java.util.Calendar.DAY_OF_WEEK);
-            int calTodayDay = (calDay == java.util.Calendar.SUNDAY) ? 7 : (calDay - 1);
             int todayDay = (workSwap != null && workSwap.followWeekday > 0)
-                    ? workSwap.followWeekday : calTodayDay;
+                    ? workSwap.followWeekday : today.getDayOfWeek().getValue();
 
             CourseScheduleParser.ParsedSchedule parsed = CourseScheduleParser.parse(beanJson);
             int baseWeek = parsed.presentWeek;
@@ -1666,12 +1675,14 @@ public class MainHook {
             final int currentWeek = (!outOfTerm && workSwap != null && workSwap.followWeek > 0)
                     ? workSwap.followWeek : baseWeek;
 
+            SharedPreferences runtime = ctx.getSharedPreferences(PREFS_RUNTIME_NAME, Context.MODE_PRIVATE);
             int muteMinsBefore = readConfigInt(prefs, KEY_MUTE_MINS_BEFORE, DEFAULT_MUTE_MINS_BEFORE);
             int unmuteMinsAfter = readConfigInt(prefs, KEY_UNMUTE_MINS_AFTER, DEFAULT_UNMUTE_MINS_AFTER);
             int dndMinsBefore = readConfigInt(prefs, KEY_DND_MINS_BEFORE, DEFAULT_DND_MINS_BEFORE);
             int unDndMinsAfter = readConfigInt(prefs, KEY_UNDND_MINS_AFTER, DEFAULT_UNDND_MINS_AFTER);
             long nowMs = System.currentTimeMillis();
             int count = 0;
+            int offsetSeconds = CourseTimeCalibration.read(prefs).offsetOn(today);
 
             for (CourseScheduleParser.CourseSlot course : parsed.courses) {
                 if (course.day != todayDay) continue;
@@ -1680,8 +1691,8 @@ public class MainHook {
                 String endTime = course.endTime;
                 if (startTime.isEmpty() || endTime.isEmpty()) continue;
 
-                long startMs = computeClassStartMs(startTime);
-                long endMs = computeClassStartMs(endTime);
+                long startMs = CourseTimeCalibration.timeMillis(today, startTime, offsetSeconds);
+                long endMs = CourseTimeCalibration.timeMillis(today, endTime, offsetSeconds);
                 if (startMs < 0 || endMs < 0) continue;
 
                 String courseName = course.courseName;
@@ -1695,7 +1706,8 @@ public class MainHook {
 
                 if (sMuteEnabled) {
                     long muteTriggerMs = startMs - (long) muteMinsBefore * 60_000L;
-                    if (muteTriggerMs <= nowMs && nowMs < endMs && !skipImmediate && sRepostEnabled) {
+                    if (muteTriggerMs <= nowMs && nowMs < endMs && !skipImmediate
+                            && (sRepostEnabled || CourseTimeCalibration.crossedTrigger(muteTriggerMs, nowMs, advancedMs))) {
                         AudioManager audioMgr = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
                         if (audioMgr != null && audioMgr.getRingerMode() != AudioManager.RINGER_MODE_SILENT) {
                             applyMuteState(ctx, true, courseName);
@@ -1712,11 +1724,16 @@ public class MainHook {
                     if (unmuteTriggerMs > nowMs) {
                         scheduleUnmuteAlarm(ctx, courseName, unmuteTriggerMs, alarmId);
                         count++;
+                    } else if (CourseTimeCalibration.crossedTrigger(unmuteTriggerMs, nowMs, advancedMs)
+                            && runtime.getBoolean(KEY_RUNTIME_MODULE_MUTE_APPLIED, false)) {
+                        // 调早后跨过了恢复时间，只撤销由模块开启的静音。
+                        applyMuteState(ctx, false, courseName);
                     }
                 }
                 if (sDndEnabled) {
                     long dndTriggerMs = startMs - (long) dndMinsBefore * 60_000L;
-                    if (dndTriggerMs <= nowMs && nowMs < endMs && !skipImmediate && sRepostEnabled) {
+                    if (dndTriggerMs <= nowMs && nowMs < endMs && !skipImmediate
+                            && (sRepostEnabled || CourseTimeCalibration.crossedTrigger(dndTriggerMs, nowMs, advancedMs))) {
                         android.app.NotificationManager dndNm =
                                 ctx.getSystemService(android.app.NotificationManager.class);
                         if (dndNm != null && dndNm.getCurrentInterruptionFilter()
@@ -1735,6 +1752,9 @@ public class MainHook {
                     if (unDndTriggerMs > nowMs) {
                         scheduleDndOffAlarm(ctx, courseName, unDndTriggerMs, alarmId);
                         count++;
+                    } else if (CourseTimeCalibration.crossedTrigger(unDndTriggerMs, nowMs, advancedMs)
+                            && runtime.getBoolean(KEY_RUNTIME_MODULE_DND_APPLIED, false)) {
+                        applyDndState(ctx, false, courseName);
                     }
                 }
             }
@@ -1866,7 +1886,7 @@ public class MainHook {
      * 同时扫描并 cancel 小爱自身已发出的同频道通知（非我方注入的），
      * 防止通知栏出现旧旧的重复条目。
      */
-    private void sendCourseReminderNow(Context ctx, CourseInfo info, int notifId) {
+    private void sendCourseReminderNow(Context ctx, CourseSnapshot info, int notifId) {
         try {
             // 使用独立渠道（不依赖 voiceassist 已创建的 COURSE_SCHEDULER_REMINDER_sound，
             // 因为该渠道由 voiceassist 自身首次创建，importance 不受我们控制）
@@ -2062,7 +2082,7 @@ public class MainHook {
      * 在 nm.notify() 之前调用，使通知直接携带岛参数发出。
      */
     private void applyIslandParams(Context ctx, Notification notif,
-            CourseInfo info, int notifId, String notifTag) {
+            CourseSnapshot info, int notifId, String notifTag) {
         applyIslandParams(ctx, notif, info, notifId, notifTag, notifId);
     }
 
@@ -2071,22 +2091,13 @@ public class MainHook {
      *                          展示 id（notifId）在连续课程换发后可能与它不同，必须区分传递。
      */
     private void applyIslandParams(Context ctx, Notification notif,
-            CourseInfo info, int notifId, String notifTag, int automationAlarmId) {
+            CourseSnapshot info, int notifId, String notifTag, int automationAlarmId) {
         try {
             if (notif.extras == null) notif.extras = new Bundle();
             SharedPreferences prefs = getConfigPrefs(ctx);
 
-            long startMs = computeClassStartMs(info.startTime);
-            long endMs   = computeClassStartMs(info.endTime);
-            long now     = System.currentTimeMillis();
-
-            // 动态计算通知状态：倒计时(0)、上课中(1)、已下课(2)
-            int state = STATE_COUNTDOWN;
-            if (now >= endMs) {
-                state = STATE_FINISHED;
-            } else if (now >= startMs) {
-                state = STATE_ELAPSED;
-            }
+            long now = System.currentTimeMillis();
+            int state = islandState(info, now);
 
             notif.extras.putAll(buildIslandExtras(
                     info, state, prefs, ctx, notif, notifId, notifTag, automationAlarmId));
@@ -2100,22 +2111,51 @@ public class MainHook {
                 XposedBridge.log(TAG + ": 课表 intent 解析失败 → " + e.getMessage());
             }
 
-            String chId  = safeStr(notif.getChannelId());
-            if (startMs > now && (startMs - now) <= 6 * 3600 * 1000L)
-                scheduleIslandAlarm(ctx, info, STATE_ELAPSED,  chId, notifTag, notifId, startMs, automationAlarmId);
-            if (!info.endTime.isEmpty() && endMs > now && (endMs - now) <= 6 * 3600 * 1000L) {
-                // 锚点课程（有连续后续课程）：STATE_FINISHED 延迟 1 秒，确保连续触发 alarm 能先 cancel 它，
-                // 避免"已下课"与"下节倒计时"在相同毫秒 competition 导致短暂闪烁。
-                long finishedTrigger = mConsecutiveAnchors.contains(notifId) ? endMs + 1000 : endMs;
-                scheduleIslandAlarm(ctx, info, STATE_FINISHED, chId, notifTag, notifId, finishedTrigger, automationAlarmId);
-            }
-            if (!mConsecutiveAnchors.contains(notifId))
-                scheduleNotifCancelAlarms(ctx, prefs, notifTag, notifId, now, startMs, endMs);
-            else
-                XposedBridge.log(TAG + ": [锚点课程] id=" + notifId + " 跳过 cancel alarm");
+            scheduleIslandTransitions(ctx, prefs, info, notif, notifTag, notifId, automationAlarmId, now);
             XposedBridge.log(TAG + ": applyIslandParams 完成(state=" + state + ") → " + info.courseName + " id=" + notifId);
         } catch (Exception e) {
             XposedBridge.log(TAG + ": applyIslandParams 失败 → " + e.getMessage());
+        }
+    }
+
+    private static int islandState(CourseSnapshot info, long now) {
+        if (now >= info.endMs) return STATE_FINISHED;
+        return now >= info.startMs ? STATE_ELAPSED : STATE_COUNTDOWN;
+    }
+
+    private void refreshCalibratedIsland(Context ctx, android.app.NotificationManager nm,
+            StatusBarNotification posted, CourseSnapshot info, int alarmId, SharedPreferences prefs) {
+        int id = posted.getId();
+        String tag = posted.getTag();
+        Notification src = posted.getNotification();
+        // +3 是从通知发出时开始计时的取消闹钟，校准时保留原截止时间。
+        for (int phase : new int[]{STATE_ELAPSED, STATE_FINISHED, 4, 5}) {
+            int requestCode = id * 10 + phase;
+            String action = phase <= STATE_FINISHED ? ACTION_ISLAND_UPDATE : ACTION_NOTIF_CANCEL;
+            AlarmScheduler.cancelAlarmClock(ctx, createServiceIntent(action), requestCode,
+                    action, TARGET_PACKAGE, requestCode | 0x60000000, false);
+        }
+        long now = System.currentTimeMillis();
+        sendIslandUpdate(info, islandState(info, now), ctx, src.getChannelId(), src, nm, tag, id, alarmId, prefs);
+        scheduleIslandTransitions(ctx, prefs, info, src, tag, id, alarmId, 0);
+    }
+
+    private void scheduleIslandTransitions(Context ctx, SharedPreferences prefs, CourseSnapshot info,
+            Notification notif, String tag, int id, int alarmId, long postedMs) {
+        long now = System.currentTimeMillis();
+        String channel = safeStr(notif.getChannelId());
+        boolean anchor = mConsecutiveAnchors.contains(alarmId);
+        if (info.startMs > now && info.startMs - now <= 6 * 3600 * 1000L) {
+            scheduleIslandAlarm(ctx, info, STATE_ELAPSED, channel, tag, id, info.startMs, alarmId);
+        }
+        if (info.endMs > now && info.endMs - now <= 6 * 3600 * 1000L) {
+            // 连续课程留一秒给下一节接管，避免短暂闪出“已下课”。
+            long finishedTrigger = anchor ? info.endMs + 1000 : info.endMs;
+            scheduleIslandAlarm(ctx, info, STATE_FINISHED, channel, tag, id, finishedTrigger, alarmId);
+        }
+        if (!anchor) {
+            long advancedMs = notif.extras.getLong(KEY_COURSE_START_MS, info.startMs) - info.startMs;
+            scheduleNotifCancelAlarms(ctx, prefs, tag, id, postedMs, info.startMs, info.endMs, advancedMs);
         }
     }
 
@@ -2151,7 +2191,7 @@ public class MainHook {
      * @param automationAlarmId 供"逃课/自动化取消"识别的规范 alarmId，随闹钟持久化，
      *                          进程重启后仍能保持一致（展示 id 可能被连续课程换发成 newId）。
      */
-    private void scheduleIslandAlarm(Context ctx, CourseInfo info, int state,
+    private void scheduleIslandAlarm(Context ctx, CourseSnapshot info, int state,
             String channelId, String tag, int id, long triggerMs, int automationAlarmId) {
         long delayMs = triggerMs - System.currentTimeMillis();
         if (delayMs <= 0) return;
@@ -2160,12 +2200,7 @@ public class MainHook {
             // voiceassist 进程：用精确闹钟，可唤醒 Doze
             try {
                 Intent intent = createServiceIntent(ACTION_ISLAND_UPDATE);
-                intent.putExtra("course_name", info.courseName);
-                intent.putExtra("start_time",  info.startTime);
-                intent.putExtra("end_time",    info.endTime);
-                intent.putExtra("classroom",   info.classroom);
-                intent.putExtra("section_range", info.sectionRange);
-                intent.putExtra("teacher", info.teacher);
+                putCourseSnapshot(intent, info);
                 intent.putExtra("state",       state);
                 intent.putExtra("channel_id",  channelId);
                 intent.putExtra("notif_tag",   tag);
@@ -2187,7 +2222,7 @@ public class MainHook {
             }
         } else {
             // 模块自身进程（测试通知）：前台运行，Handler 足够
-            final CourseInfo fi = info;
+            final CourseSnapshot fi = info;
             final Context fc = ctx;
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                 android.app.NotificationManager nm =
@@ -2214,7 +2249,7 @@ public class MainHook {
     private void scheduleNotifCancelAlarms(Context ctx,
             android.content.SharedPreferences prefs,
             String tag, int id,
-            long notifPostedMs, long startMs, long endMs) {
+            long notifPostedMs, long startMs, long endMs, long advancedMs) {
         if (ctx == null) return;
         final String[] phases = {"pre", "active", "post"};
         final long[]   baseMs = {notifPostedMs, startMs, endMs};
@@ -2231,13 +2266,19 @@ public class MainHook {
                 delayMs = (long) val * 60_000L;
             }
             long triggerMs = baseMs[i] + delayMs;
-            if (triggerMs <= System.currentTimeMillis()) continue;
+            long now = System.currentTimeMillis();
+            if (triggerMs <= now) {
+                // 若这次校准刚好把原定的取消时间提前到了过去，立即执行。
+                if (!CourseTimeCalibration.crossedTrigger(triggerMs, now, advancedMs)) continue;
+                triggerMs = now;
+            }
             // reqCode: id * 10 + state 已用 0-2，+3+i 用于 cancel（3/4/5），不冲突
             int reqCode = id * 10 + 3 + i;
             Intent ci = createServiceIntent(ACTION_NOTIF_CANCEL);
             ci.putExtra("notif_id",  id);
             ci.putExtra("notif_tag", tag);
             ci.putExtra("phase",     phases[i]);
+            if (i > 0) ci.putExtra(KEY_COURSE_START_MS, startMs);
             boolean scheduled = AlarmScheduler.scheduleAlarmClock(
                     ctx, ci, reqCode,
                     ACTION_NOTIF_CANCEL, TARGET_PACKAGE, reqCode | 0x60000000,
@@ -2261,7 +2302,7 @@ public class MainHook {
      * @param automationAlarmId 供"逃课/自动化取消"识别的规范 alarmId，随 ACTION_ISLAND_UPDATE
      *                          闹钟持久化传入；展示 id 被连续课程换发成 newId 后仍保持一致。
      */
-    private void sendIslandUpdate(CourseInfo info, int state,
+    private void sendIslandUpdate(CourseSnapshot info, int state,
             Context ctx, String channelId, Notification src,
             android.app.NotificationManager nm, String tag, int id,
             int automationAlarmId, android.content.SharedPreferences prefs) {
@@ -2287,6 +2328,9 @@ public class MainHook {
             if (n.extras == null) n.extras = new Bundle();
             n.extras.putAll(buildIslandExtras(
                     info, state, prefs, ctx, n, id, tag, automationAlarmId));
+            if (src.extras != null && src.extras.getBoolean(KEY_TEST_NOTIF_MARKER)) {
+                n.extras.putBoolean(KEY_TEST_NOTIF_MARKER, true);
+            }
             mNotifAutomationById.put(id, automationAlarmId);
             n.contentIntent = src.contentIntent;
             if (tag != null) nm.notify(tag, id, n);
@@ -2304,7 +2348,7 @@ public class MainHook {
      *   STATE_FINISHED ：下课后正计时，解除静音按钮
      */
     private Bundle buildIslandExtras(
-            CourseInfo info,
+            CourseSnapshot info,
             int state,
             SharedPreferences prefs,
             Context ctx,
@@ -2312,9 +2356,6 @@ public class MainHook {
             int notificationId,
             String notificationTag,
             int automationAlarmId) {
-        IslandContentBuilder.CourseSnapshot snapshot = new IslandContentBuilder.CourseSnapshot(
-                info.courseName, info.startTime, info.endTime,
-                info.classroom, info.sectionRange, info.teacher);
         IslandContentBuilder.BuildOptions options = new IslandContentBuilder.BuildOptions(
                 sIslandButtonMode,
                 ACTION_MANUAL_MUTE,
@@ -2327,7 +2368,11 @@ public class MainHook {
                 notificationId,
                 notificationTag,
                 automationAlarmId);
-        return IslandContentBuilder.build(snapshot, state, prefs, options);
+        Bundle extras = IslandContentBuilder.build(info, state, prefs, options);
+        extras.putLong(KEY_COURSE_START_MS, info.startMs);
+        extras.putLong(KEY_COURSE_END_MS, info.endMs);
+        extras.putInt(KEY_COURSE_ALARM_ID, automationAlarmId);
+        return extras;
     }
 
     private int buildCourseNotificationId(
@@ -2577,8 +2622,21 @@ public class MainHook {
                 mObservedRemotePrefs.unregisterOnSharedPreferenceChangeListener(mRemotePrefsListener);
             }
             mObservedRemotePrefs = remote;
+            mCalibration = CourseTimeCalibration.read(remote);
             mRemotePrefsListener = (sp, key) -> {
                 refreshRuntimeSwitchesFromPrefs(sp);
+                if (key == null || CourseTimeCalibration.KEY.equals(key)) {
+                    LocalDate today = LocalDate.now();
+                    int previous = mCalibration.offsetOn(today);
+                    mCalibration = CourseTimeCalibration.read(sp);
+                    int current = mCalibration.offsetOn(today);
+                    if (current != previous) {
+                        long advancedMs = (previous - current) * 1000L;
+                        scheduleTodayCourseReminders(ctx, null, false, advancedMs);
+                        scheduleTodayMuteAlarms(ctx, false, advancedMs);
+                    }
+                    return;
+                }
                 if (isRescheduleRelatedKey(key)) {
                     safeReschedule(ctx, "remote_prefs_changed:" + key, false);
                 }
@@ -2745,62 +2803,31 @@ public class MainHook {
         return PrefsAccess.readConfigString(prefs, key, fallback);
     }
 
-    /**
-     * 计算今天上课开始时间的毫秒时间戳。
-     * 用于 hintInfo.timerInfo（倒计时组件）。
-     */
-    private static long computeClassStartMs(String startTime) {
-        if (startTime == null || startTime.isEmpty()) return -1;
-        try {
-            String[] parts = startTime.split(":");
-            int h = Integer.parseInt(parts[0].trim());
-            int m = Integer.parseInt(parts[1].trim());
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            cal.set(java.util.Calendar.HOUR_OF_DAY, h);
-            cal.set(java.util.Calendar.MINUTE, m);
-            cal.set(java.util.Calendar.SECOND, 0);
-            cal.set(java.util.Calendar.MILLISECOND, 0);
-            return cal.getTimeInMillis();
-        } catch (Exception e) {
-            return -1;
-        }
+    // 保留课表原文用于显示、通知 ID 和模板；状态切换沿用调度时的绝对时间。
+    private static void putCourseSnapshot(Intent intent, CourseSnapshot info) {
+        intent.putExtra("course_name", info.courseName);
+        intent.putExtra("start_time", info.startTime);
+        intent.putExtra("end_time", info.endTime);
+        intent.putExtra("classroom", info.classroom);
+        intent.putExtra("section_range", info.sectionRange);
+        intent.putExtra("teacher", info.teacher);
+        intent.putExtra(KEY_COURSE_START_MS, info.startMs);
+        intent.putExtra(KEY_COURSE_END_MS, info.endMs);
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // 数据结构
-    // ─────────────────────────────────────────────────────────────
-
-    private static final class TodayCourseSlot {
-        final CourseScheduleParser.CourseSlot slot;
-        final long startMs;
-        final long endMs;
-
-        TodayCourseSlot(CourseScheduleParser.CourseSlot slot, long startMs, long endMs) {
-            this.slot = slot;
-            this.startMs = startMs;
-            this.endMs = endMs;
+    private static CourseSnapshot readCourseSnapshot(Intent intent) {
+        String start = intent.getStringExtra("start_time");
+        String end = intent.getStringExtra("end_time");
+        long startMs = intent.getLongExtra(KEY_COURSE_START_MS, -1);
+        long endMs = intent.getLongExtra(KEY_COURSE_END_MS, -1);
+        if (!intent.hasExtra(KEY_COURSE_START_MS)) {
+            // 兼容更新模块前已经安排的闹钟。
+            LocalDate today = LocalDate.now();
+            startMs = CourseTimeCalibration.timeMillis(today, start, 0);
+            endMs = CourseTimeCalibration.timeMillis(today, end, 0);
         }
-    }
-
-    private static class CourseInfo {
-        final String courseName;
-        final String startTime;
-        final String endTime;
-        final String classroom;
-        final String sectionRange;
-        final String teacher;
-
-        CourseInfo(String courseName, String startTime, String endTime, String classroom) {
-            this(courseName, startTime, endTime, classroom, "", "");
-        }
-
-        CourseInfo(String courseName, String startTime, String endTime, String classroom, String sectionRange, String teacher) {
-            this.courseName = courseName;
-            this.startTime  = startTime;
-            this.endTime    = endTime;
-            this.classroom  = classroom;
-            this.sectionRange = sectionRange == null ? "" : sectionRange;
-            this.teacher = teacher == null ? "" : teacher;
-        }
+        return new CourseSnapshot(intent.getStringExtra("course_name"), start, end,
+                intent.getStringExtra("classroom"), intent.getStringExtra("section_range"),
+                intent.getStringExtra("teacher"), startMs, endMs);
     }
 }

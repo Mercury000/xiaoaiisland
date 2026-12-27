@@ -1,11 +1,12 @@
+import groovy.xml.XmlSlurper
+
 plugins {
     id 'com.android.application'
-    id 'org.jetbrains.kotlin.android'
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 // ── 自动迭代版本号 (yyyymmddxx 格式，纯数字) ───────────────────────────────────────────────
-// 版本信息存储在项目根目录 version.properties，Debug/Release使用独立计数
+// 版本信息存储在项目根目录 version.properties，Debug/CompactDebug 共用计数，Release独立计数
 
 // 获取当前日期
 def getDateStr() {
@@ -191,40 +192,26 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
-
-            applicationVariants.all { variant ->
-                if (variant.buildType.name == 'release') {
-                    variant.outputs.all {
-                        def appName = "courseisland"
-                        def versionName = variant.versionName
-                        outputFileName = "${appName}_${versionName}.apk"
-                    }
-                }
-            }
         }
         debug {
             minifyEnabled false
             versionNameSuffix "_debug"
-
-            applicationVariants.all { variant ->
-                if (variant.buildType.name == 'debug') {
-                    variant.outputs.all {
-                        def appName = "courseisland"
-                        def versionName = variant.versionName
-                        outputFileName = "${appName}_${versionName}.apk"
-                    }
-                }
-            }
+        }
+        compactDebug {
+            initWith debug
+            matchingFallbacks = ['debug']
+            // AGP 9 对 debuggable 构建禁用 R8 与资源压缩，关闭调试能力才能得到压缩产物
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.debug
         }
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
-    }
-
-    kotlinOptions {
-        jvmTarget = '11'
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
     }
 
     packaging {
@@ -234,12 +221,23 @@ android {
     }
 }
 
-// 输出目录重定向（afterEvaluate 里只改目录，不改文件名）
-afterEvaluate {
-    android.applicationVariants.all { variant ->
-        def buildType = variant.buildType.name
-        variant.packageApplicationProvider.configure { pkg ->
-            pkg.outputDirectory.set(file("$rootDir/build/${buildType}"))
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.each { output ->
+            output.outputFileName.set("courseisland_${output.versionName.get()}.apk")
+        }
+
+        def variantName = variant.name.capitalize()
+        def copyApkTask = tasks.register("copy${variantName}Apk", Copy) {
+            from(layout.buildDirectory.dir("outputs/apk/${variant.name}")) {
+                include("*.apk")
+            }
+            into("$rootDir/build/${variant.buildType}")
+        }
+        tasks.configureEach {
+            if (name == "package${variantName}") {
+                finalizedBy(copyApkTask)
+            }
         }
     }
 }
@@ -250,18 +248,22 @@ dependencies {
     implementation 'io.github.libxposed:service:101.0.0'
     implementation 'com.xzakota.hyper.notification:focus-api:1.4'
 
-    // UI：Material Design 3 + AppCompat
+    // UI：AppCompat 提供 Activity 窗口主题；Compose 页面使用 Miuix
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.activity:activity:1.13.0'
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.2.0'
 
     // Compose
-    implementation 'androidx.compose.foundation:foundation:1.10.5'
-    implementation 'androidx.compose.ui:ui:1.10.5'
-    implementation 'androidx.compose.ui:ui-tooling-preview:1.10.5'
-    implementation project(':hyperx-compose')
-    debugImplementation 'androidx.compose.ui:ui-tooling:1.10.5'
+    implementation 'androidx.compose.foundation:foundation:1.13.0'
+    implementation 'androidx.compose.ui:ui:1.13.0'
+    implementation 'androidx.compose.ui:ui-tooling-preview:1.13.0'
+    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06'
+    implementation 'top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc06'
+    implementation 'top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06'
+    implementation 'top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc06'
+    implementation 'top.yukonga.miuix.kmp:miuix-nav:0.9.5-rc06'
+    debugImplementation 'androidx.compose.ui:ui-tooling:1.13.0'
 }
 
 // 强制禁用APK列表文件重定向任务
@@ -273,7 +275,7 @@ afterEvaluate {
 }
 
 def openSourceGeneratedDir = file("$buildDir/generated/source/opensourcerefs")
-android.sourceSets.main.java.srcDir(openSourceGeneratedDir)
+android.sourceSets.main.kotlin.directories.add(openSourceGeneratedDir.absolutePath)
 
 def openSourceFallbackUrl = { String g, String n, String v ->
     return "https://mvnrepository.com/artifact/${g}/${n}/${v}"
@@ -339,11 +341,6 @@ tasks.register("generateOpenSourceRefs") {
                 "releaseImplementation",
         ], coords)
         def refs = []
-        refs.add([
-                name: "HowieHChen/hyperx-compose",
-                license: "Apache-2.0",
-                url: "https://github.com/HowieHChen/hyperx-compose",
-        ])
         coords.values().sort { a, b ->
             "${a.group}:${a.name}" <=> "${b.group}:${b.name}"
         }.each { c ->

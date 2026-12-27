@@ -23,4 +23,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "IslandNotify"
 include ':app'
-include ':hyperx-compose'

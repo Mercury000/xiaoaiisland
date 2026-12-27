@@ -241,6 +241,7 @@ final class ConfigDefaults {
                 || "out_effect_enabled".equals(key)
                 || "out_effect_status_enabled".equals(key)
                 || "out_effect_expand_enabled".equals(key)
+                || "wakeup_alarm_vibrate".equals(key)
                 || "wakeup_morning_enabled".equals(key)
                 || "wakeup_morning_last_sec".equals(key)
                 || "wakeup_morning_rules_json".equals(key)

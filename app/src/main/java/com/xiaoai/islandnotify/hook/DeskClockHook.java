@@ -12,7 +12,9 @@ import androidx.core.content.ContextCompat;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.xiaoai.islandnotify.modernhook.XC_MethodHook;
 import com.xiaoai.islandnotify.modernhook.XposedBridge;
@@ -122,7 +124,7 @@ public class DeskClockHook {
 
             boolean morningEnabled   = intent.getBooleanExtra("morning_enabled",   false);
             boolean afternoonEnabled = intent.getBooleanExtra("afternoon_enabled", false);
-            boolean alarmVibrate = intent.getBooleanExtra("alarm_vibrate", true);
+            boolean alarmVibrate = intent.getBooleanExtra("alarm_vibrate", ConfigDefaults.WAKEUP_ALARM_VIBRATE);
             int morningLastSec    = intent.getIntExtra("morning_last_sec",    4);
             int afternoonFirstSec = intent.getIntExtra("afternoon_first_sec", 5);
 
@@ -149,6 +151,7 @@ public class DeskClockHook {
             }
 
             long nowMs = System.currentTimeMillis();
+            Set<Integer> scheduledMinutes = new HashSet<>();
 
             // 2. 上午：用 firstMorningSec 在规则列表里查时间
             if (morningEnabled && firstMorningSec != Integer.MAX_VALUE) {
@@ -166,6 +169,7 @@ public class DeskClockHook {
                                 ac.set(java.util.Calendar.SECOND,      0);
                                 ac.set(java.util.Calendar.MILLISECOND, 0);
                                 if (ac.getTimeInMillis() > nowMs) {
+                                    if (!scheduledMinutes.add(hour * 60 + minute)) continue;
                                     long id = createAlarm(ctx, cl, hour, minute,
                                             "课程提醒：" + morningName, alarmVibrate);
                                     if (id > 0) createdIds.add(id);
@@ -197,6 +201,7 @@ public class DeskClockHook {
                                 ac.set(java.util.Calendar.SECOND,      0);
                                 ac.set(java.util.Calendar.MILLISECOND, 0);
                                 if (ac.getTimeInMillis() > nowMs) {
+                                    if (!scheduledMinutes.add(hour * 60 + minute)) continue;
                                     long id = createAlarm(ctx, cl, hour, minute,
                                             "课程提醒：" + afternoonName, alarmVibrate);
                                     if (id > 0) createdIds.add(id);

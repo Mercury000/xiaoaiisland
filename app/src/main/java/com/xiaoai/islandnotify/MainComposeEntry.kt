@@ -1085,7 +1085,7 @@ private fun RearParamCustomPage(
             DismissibleHint(
                 activity = activity,
                 key = "hint_rear_param_timer_rule",
-                text = "{倒计时}在上课前表示距离上课、上课中表示距离下课；{正计时}在上课中表示已上课时间、下课后表示已下课时间。",
+                text = "背屏计时文字仅在通知更新时刷新。{倒计时}显示距上课或下课的时间，{正计时}显示已上课或已下课的时间。",
             )
         }
         items(stageLabels.indices.toList()) { i ->

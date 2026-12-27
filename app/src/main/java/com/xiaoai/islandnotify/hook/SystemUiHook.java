@@ -136,6 +136,7 @@ public class SystemUiHook {
     private static final ConcurrentMap<String, CachedTexts> sFullTextByKey = new ConcurrentHashMap<>();
     private static final Set<String> sOwnedNotifyKeys = ConcurrentHashMap.newKeySet();
     private enum InstallState { QUEUED, STARTED }
+    private static final Map<Class<?>, Set<String>> sHookedViewMethods = new WeakHashMap<>();
     private static final Map<ClassLoader, InstallState> sHookLoaders =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Set<Executable> sPluginBridgeHooks = ConcurrentHashMap.newKeySet();
@@ -963,6 +964,25 @@ public class SystemUiHook {
         }
     }
 
+    // 不同插件加载器可能委托给同一个父加载器，按实际声明类和签名去重。
+    private static void hookViewMethodOnce(Method method, XC_MethodHook callback) {
+        Class<?> owner = method.getDeclaringClass();
+        String signature = method.toString();
+        Set<String> signatures;
+        synchronized (sHookedViewMethods) {
+            signatures = sHookedViewMethods.computeIfAbsent(owner, ignored -> new java.util.HashSet<>());
+            if (!signatures.add(signature)) return;
+        }
+        try {
+            XposedBridge.hookMethod(method, callback);
+        } catch (RuntimeException | Error e) {
+            synchronized (sHookedViewMethods) {
+                signatures.remove(signature);
+            }
+            throw e;
+        }
+    }
+
     private void hookExactFirstLimitPoints(ClassLoader classLoader) {
         // 仅保留“主要小文本2(subTitle)”相关限制修正，避免影响未展开岛A区域宽度。
         hookFocusSmallSubtitleFirstLimit(classLoader);
@@ -981,7 +1001,7 @@ public class SystemUiHook {
                 if (!"miui.systemui.notification.focus.model.Template".equals(pts[0].getName())) continue;
                 if (!StatusBarNotification.class.equals(pts[1])) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         markHolderOwnership(param.thisObject, param.args);
@@ -1005,7 +1025,7 @@ public class SystemUiHook {
                 if (pts == null || pts.length != 2) continue;
                 if (!DYNAMIC_ISLAND_DATA_CLASS.equals(pts[1].getName())) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         markIslandHolderOwnership(param.thisObject, param.args);
@@ -1031,7 +1051,7 @@ public class SystemUiHook {
                 if (!"bind".equals(m.getName())) continue;
                 if (m.getParameterTypes().length != 2) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!isHolderOwned(param.thisObject)) return;
@@ -1107,7 +1127,7 @@ public class SystemUiHook {
                 if (!"setContentHighlightColor".equals(m.getName())) continue;
                 if (m.getParameterTypes().length != 4) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!isHolderOwned(param.thisObject)) return;
@@ -1242,7 +1262,7 @@ public class SystemUiHook {
             }
             if (m == null) return;
             m.setAccessible(true);
-            XposedBridge.hookMethod(m, new XC_MethodHook() {
+            hookViewMethodOnce(m, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!isHolderOwned(param.thisObject)) return;
@@ -1390,7 +1410,7 @@ public class SystemUiHook {
                 if (!"bind".equals(m.getName())) continue;
                 if (m.getParameterTypes().length != 2) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!isHolderOwned(param.thisObject)) return;
@@ -1419,7 +1439,7 @@ public class SystemUiHook {
                 if (p.length != 3) continue;
                 if (p[0] != TextView.class || p[1] != int.class || p[2] != int.class) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!isHolderOwned(param.thisObject)) return;
@@ -1519,7 +1539,7 @@ public class SystemUiHook {
                 if (!"bind".equals(m.getName())) continue;
                 if (m.getParameterTypes().length != 2) continue;
                 m.setAccessible(true);
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                hookViewMethodOnce(m, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!isHolderOwned(param.thisObject)) return;
@@ -1979,7 +1999,7 @@ public class SystemUiHook {
                     if (!("addDynamicIslandView".equals(name) || "updateDynamicIslandView".equals(name))) continue;
                     if (m.getParameterTypes().length != 2) continue;
                     m.setAccessible(true);
-                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    hookViewMethodOnce(m, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             enterIslandBind();

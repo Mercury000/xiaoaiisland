@@ -72,6 +72,11 @@ final class PrefsAccess {
     }
 
     static String readStagedTemplate(SharedPreferences prefs, String key, String suffix, String fallback) {
+        // 背屏允许隐藏某一行，只有从未设置过的字段才使用默认模板。
+        if (ConfigDefaults.KEY_REAR_LINE1.equals(key) || ConfigDefaults.KEY_REAR_LINE2.equals(key)
+                || ConfigDefaults.KEY_REAR_LINE3.equals(key)) {
+            return readConfigString(prefs, key + suffix, ConfigDefaults.stagedTemplateDefault(key, suffix, fallback));
+        }
         return readStagedString(prefs, key, suffix,
                 ConfigDefaults.stagedTemplateDefault(key, suffix, fallback));
     }

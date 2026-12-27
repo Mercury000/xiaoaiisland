@@ -173,7 +173,6 @@ public class DeskClockHook {
                                     XposedBridge.log(TAG + ": 上午叫醒时间已过 " + hour + ":" +
                                             String.format(java.util.Locale.getDefault(), "%02d", minute) + "，跳过");
                                 }
-                                break;
                             }
                         }
                     } catch (org.json.JSONException e) {
@@ -205,7 +204,6 @@ public class DeskClockHook {
                                     XposedBridge.log(TAG + ": 下午叫醒时间已过 " + hour + ":" +
                                             String.format(java.util.Locale.getDefault(), "%02d", minute) + "，跳过");
                                 }
-                                break;
                             }
                         }
                     } catch (org.json.JSONException e) {

@@ -2,10 +2,20 @@ package com.xiaoai.islandnotify
 
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,48 +38,52 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.lackluster.hyperx.compose.base.Card
-import dev.lackluster.hyperx.compose.base.CardDefaults
-import dev.lackluster.hyperx.compose.base.AlertDialog as HyperAlertDialog
-import dev.lackluster.hyperx.compose.base.AlertDialogMode
-import dev.lackluster.hyperx.compose.base.HazeScaffold
-import dev.lackluster.hyperx.compose.component.Hint
-import dev.lackluster.hyperx.compose.preference.DropDownEntry
-import dev.lackluster.hyperx.compose.preference.DropDownMode
-import dev.lackluster.hyperx.compose.preference.DropDownPreference
-import dev.lackluster.hyperx.compose.preference.EditTextDialog
-import dev.lackluster.hyperx.compose.preference.PreferenceGroup
-import dev.lackluster.hyperx.compose.preference.SwitchPreference
-import dev.lackluster.hyperx.compose.preference.TextPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,27 +99,49 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Calendar
 import java.util.Locale
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
 import top.yukonga.miuix.kmp.basic.ColorSpace
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.NumberPickerDefaults
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.TextStyles
 import top.yukonga.miuix.kmp.theme.ThemeController
-import androidx.compose.ui.graphics.luminance
+import top.yukonga.miuix.kmp.nav.core.NavController
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 
 object MainComposeEntry {
 
@@ -164,36 +200,6 @@ private data class WorkSwapDraft(
     var followWeekday: Int = 1,
 )
 
-private object MaterialTheme {
-    val colorScheme: ColorSchemeCompat
-        @Composable get() = ColorSchemeCompat(MiuixTheme.colorScheme)
-
-    val typography: TypographyCompat
-        @Composable get() = TypographyCompat(MiuixTheme.textStyles)
-}
-
-private class ColorSchemeCompat(private val colors: Colors) {
-    val primary: Color get() = colors.primary
-    val primaryContainer: Color get() = colors.primaryContainer
-    val onPrimaryContainer: Color get() = colors.onPrimaryContainer
-    val secondaryContainer: Color get() = colors.secondaryContainer
-    val onSecondaryContainer: Color get() = colors.onSecondaryContainer
-    val errorContainer: Color get() = colors.errorContainer
-    val onErrorContainer: Color get() = colors.onErrorContainer
-    val surfaceContainer: Color get() = colors.surfaceContainer
-    val onSurfaceContainer: Color get() = colors.onSurfaceContainer
-    val surfaceContainerHigh: Color get() = colors.surfaceContainerHigh
-    val onSurfaceVariant: Color get() = colors.onSurfaceContainerVariant
-}
-
-private class TypographyCompat(private val styles: TextStyles) {
-    val titleMedium: TextStyle get() = styles.title4
-    val labelLarge: TextStyle get() = styles.subtitle
-    val labelMedium: TextStyle get() = styles.body2.copy(fontWeight = FontWeight.SemiBold)
-    val bodyMedium: TextStyle get() = styles.main
-    val bodySmall: TextStyle get() = styles.body2
-}
-
 private data class EditDialogSpec(
     val title: String,
     val initialValue: String,
@@ -205,7 +211,8 @@ private data class EditDialogSpec(
 private const val MAX_MINUTE_VALUE = 9999
 private const val RELEASES_URL = "https://github.com/Xposed-Modules-Repo/com.xiaoai.islandnotify/releases"
 
-private sealed interface AppRoute : androidx.navigation3.runtime.NavKey {
+private sealed interface AppRoute : NavKey {
+    data object Home : AppRoute
     data object TestNotify : AppRoute
     data object StatusCustom : AppRoute
     data object ExpandedCustom : AppRoute
@@ -219,30 +226,230 @@ private sealed interface AppRoute : androidx.navigation3.runtime.NavKey {
 }
 
 @Composable
-private fun EditValueDialog(spec: EditDialogSpec, onDismiss: () -> Unit) {
+private fun RetainedGlassDialog(
+    show: Boolean,
+    title: String?,
+    summary: String? = null,
+    backdrop: Backdrop?,
+    onDismissRequest: () -> Unit,
+    onDismissFinished: () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    var mounted by remember { mutableStateOf(show) }
+    LaunchedEffect(show) {
+        if (show) mounted = true
+    }
+    if (mounted) {
+        GlassDialog(
+            show = show,
+            title = title,
+            summary = summary,
+            backdrop = backdrop,
+            onDismissRequest = onDismissRequest,
+            onDismissFinished = {
+                mounted = false
+                onDismissFinished()
+            },
+            content = content,
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalComposeUiApi::class)
+private fun EditValueDialog(spec: EditDialogSpec, onDismissFinished: () -> Unit) {
     val context = LocalContext.current
-    var closed by remember(spec) { mutableStateOf(false) }
-    val visibility = remember(spec) { mutableStateOf(true) }
-    EditTextDialog(
-        visibility = visibility,
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusRequester = remember(spec) { FocusRequester() }
+    var input by remember(spec) {
+        mutableStateOf(
+            TextFieldValue(
+                text = spec.initialValue,
+                selection = TextRange(spec.initialValue.length),
+            ),
+        )
+    }
+    var visible by remember(spec) { mutableStateOf(true) }
+    fun dismiss() {
+        keyboard?.hide()
+        visible = false
+    }
+
+    LaunchedEffect(spec, visible) {
+        if (visible) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    RetainedGlassDialog(
+        show = visible,
         title = spec.title,
-        value = spec.initialValue,
-        onInputConfirm = { raw ->
-            val text = if (spec.numberOnly) raw.filter(Char::isDigit) else raw
-            spec.onConfirm(text.trim())
-            spec.successToast?.takeIf { it.isNotBlank() }?.let {
-                Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        backdrop = LocalPageBackdrop.current,
+        onDismissRequest = ::dismiss,
+        onDismissFinished = onDismissFinished,
+    ) {
+        TextField(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp)
+                .focusRequester(focusRequester),
+            value = input,
+            textStyle = MiuixTheme.textStyles.main.copy(
+                color = MiuixTheme.colorScheme.onSurface,
+            ),
+            singleLine = true,
+            label = "",
+            onValueChange = { input = it },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                onClick = ::dismiss,
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
             }
-            if (!closed) {
-                closed = true
-                onDismiss()
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+                onClick = {
+                    val raw = input.text
+                    val text = if (spec.numberOnly) raw.filter(Char::isDigit) else raw
+                    spec.onConfirm(text.trim())
+                    spec.successToast?.takeIf { it.isNotBlank() }?.let {
+                        Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+                    }
+                    dismiss()
+                },
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
             }
         }
+    }
+}
+
+@Composable
+private fun PreferenceGroup(
+    title: String? = null,
+    first: Boolean = false,
+    last: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    title?.let {
+        SmallTitle(
+            text = it,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+    val topPadding = if (title == null && first) 12.dp else if (title == null) 6.dp else 0.dp
+    val bottomPadding = if (last) 12.dp else 6.dp
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topPadding, bottom = bottomPadding),
+        content = content,
     )
-    LaunchedEffect(visibility.value) {
-        if (!visibility.value && !closed) {
-            closed = true
-            onDismiss()
+}
+
+@Composable
+private fun Hint(
+    text: String,
+    activity: MainActivity? = null,
+    dismissKey: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    var dismissed by remember(dismissKey) {
+        mutableStateOf(dismissKey != null && activity?.uiIsHintDismissed(dismissKey) == true)
+    }
+    if (dismissed) return
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+        colors = CardDefaults.defaultColors(
+            color = MiuixTheme.colorScheme.tertiaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                modifier = Modifier.weight(1f),
+                text = text,
+                style = MiuixTheme.textStyles.subtitle,
+                color = MiuixTheme.colorScheme.onTertiaryContainer,
+            )
+            if (dismissKey != null && activity != null) {
+                IconButton(
+                    modifier = Modifier.padding(start = 8.dp),
+                    onClick = {
+                        dismissed = true
+                        activity.uiSetHintDismissed(dismissKey, true)
+                    },
+                ) {
+                    Symbol(
+                        modifier = Modifier.size(20.dp),
+                        symbol = MiuixIcons.Symbol.Close1,
+                        contentDescription = "关闭",
+                        tint = MiuixTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreferenceValue(text: String) {
+    Text(
+        modifier = Modifier.widthIn(max = 130.dp),
+        text = text,
+        fontSize = MiuixTheme.textStyles.body2.fontSize,
+        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+        textAlign = TextAlign.End,
+        overflow = TextOverflow.Ellipsis,
+        maxLines = 2,
+    )
+}
+
+@Composable
+private fun ConfirmDialog(
+    visible: Boolean = true,
+    title: String?,
+    message: String? = null,
+    cancelable: Boolean = true,
+    negativeText: String = "取消",
+    positiveText: String = "确定",
+    onDismissRequest: () -> Unit,
+    onNegativeButton: () -> Unit,
+    onPositiveButton: () -> Unit,
+) {
+    RetainedGlassDialog(
+        show = visible,
+        title = title,
+        summary = message,
+        backdrop = LocalPageBackdrop.current,
+        onDismissRequest = {
+            if (cancelable) onDismissRequest()
+        },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                onClick = onNegativeButton,
+            ) {
+                Text(negativeText, style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+                onClick = onPositiveButton,
+            ) {
+                Text(positiveText, style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -272,143 +479,99 @@ private fun MainComposeApp(
         aboutState.loadFrom(activity)
     }
 
-    dev.lackluster.hyperx.compose.base.HyperXApp(
-        themeController = themeController,
-        smoothRounding = false,
-        mainPageContent = { navigator, _, _ ->
-            RouteScaffold(
-                title = "课程表超级岛",
-                canBack = false,
-                onBack = {},
-            ) { pageModifier, pagePadding ->
-                HomeEntryPage(
-                    modifier = pageModifier,
-                    pagePadding = pagePadding,
-                    state = settingsState,
-                    onOpen = { route -> navigator.push(route) },
-                    onResetConfirmed = {
-                        val count = activity.uiResetAllConfigToDefaults()
-                        Toast.makeText(activity, "已恢复默认配置：$count 项", Toast.LENGTH_SHORT).show()
-                        activity.requestComposeRefresh()
-                    },
-                    onExportConfig = { activity.uiExportAllConfig() },
-                    onImportConfig = { activity.uiImportAllConfig() },
-                )
-            }
-        },
-        otherPageEntryProvider = { key, navigator, _, _ ->
-            androidx.navigation3.runtime.NavEntry(key) {
-                when (key) {
-                    is AppRoute.TestNotify -> RouteScaffold(
-                        title = "测试通知",
-                        canBack = true,
-                        onBack = { navigator.pop() },
+    MiuixTheme(controller = themeController) {
+        val navController = remember {
+            NavController(navBackStackOf(AppRoute.Home))
+        }
+        Scaffold(contentWindowInsets = WindowInsets(0)) {
+            NavDisplay(
+                navController = navController,
+                transition = NavTransitions.MiuixDefault,
+            ) {
+                entry<AppRoute.Home> {
+                    RouteScaffold(
+                        title = "课程表超级岛",
+                        canBack = false,
+                        onBack = {},
                     ) { pageModifier, pagePadding ->
+                        HomeEntryPage(
+                            modifier = pageModifier,
+                            pagePadding = pagePadding,
+                            state = settingsState,
+                            onOpen = { route -> navController.push(route) },
+                            onResetConfirmed = {
+                                val count = activity.uiResetAllConfigToDefaults()
+                                Toast.makeText(activity, "已恢复默认配置：$count 项", Toast.LENGTH_SHORT).show()
+                                activity.requestComposeRefresh()
+                            },
+                            onExportConfig = { activity.uiExportAllConfig() },
+                            onImportConfig = { activity.uiImportAllConfig() },
+                        )
+                    }
+                }
+                entry<AppRoute.TestNotify> {
+                    RouteScaffold("测试通知", true, { navController.pop() }) { pageModifier, pagePadding ->
                         SingleCardPage(modifier = pageModifier, pagePadding = pagePadding) {
                             TestNotifyCard(activity = activity, state = settingsState)
                         }
                     }
-                    is AppRoute.StatusCustom -> RouteScaffold(
-                        title = "状态栏岛自定义",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
-                        StatusCustomPage(
-                            activity = activity,
-                            state = settingsState,
-                            modifier = pageModifier,
-                            pagePadding = pagePadding,
-                        )
+                }
+                entry<AppRoute.StatusCustom> {
+                    RouteScaffold("状态栏岛自定义", true, { navController.pop() }) { pageModifier, pagePadding ->
+                        StatusCustomPage(activity, settingsState, pageModifier, pagePadding)
                     }
-                    is AppRoute.ExpandedCustom -> RouteScaffold(
-                        title = "展开态自定义",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
-                        ExpandedCustomPage(
-                            activity = activity,
-                            state = settingsState,
-                            modifier = pageModifier,
-                            pagePadding = pagePadding,
-                        )
+                }
+                entry<AppRoute.ExpandedCustom> {
+                    RouteScaffold("展开态自定义", true, { navController.pop() }) { pageModifier, pagePadding ->
+                        ExpandedCustomPage(activity, settingsState, pageModifier, pagePadding)
                     }
-                    is AppRoute.RearParamCustom -> RouteScaffold(
-                        title = "背屏参数设置",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
-                        RearParamCustomPage(
-                            activity = activity,
-                            state = settingsState,
-                            modifier = pageModifier,
-                            pagePadding = pagePadding,
-                        )
+                }
+                entry<AppRoute.RearParamCustom> {
+                    RouteScaffold("背屏参数设置", true, { navController.pop() }) { pageModifier, pagePadding ->
+                        RearParamCustomPage(activity, settingsState, pageModifier, pagePadding)
                     }
-                    is AppRoute.Timeout -> RouteScaffold(
-                        title = "消失时间",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
+                }
+                entry<AppRoute.Timeout> {
+                    RouteScaffold("消失时间", true, { navController.pop() }) { pageModifier, pagePadding ->
                         SingleCardPage(modifier = pageModifier, pagePadding = pagePadding) {
                             TimeoutCard(activity = activity, state = settingsState)
                         }
                     }
-                    is AppRoute.Reminder -> RouteScaffold(
-                        title = "课前提醒",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
+                }
+                entry<AppRoute.Reminder> {
+                    RouteScaffold("课前提醒", true, { navController.pop() }) { pageModifier, pagePadding ->
                         SingleCardPage(modifier = pageModifier, pagePadding = pagePadding) {
                             ReminderCard(activity = activity, state = settingsState)
                         }
                     }
-                    is AppRoute.Mute -> RouteScaffold(
-                        title = "上课免打扰",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
+                }
+                entry<AppRoute.Mute> {
+                    RouteScaffold("上课免打扰", true, { navController.pop() }) { pageModifier, pagePadding ->
                         SingleCardPage(modifier = pageModifier, pagePadding = pagePadding) {
                             MuteCard(activity = activity, state = settingsState)
                         }
                     }
-                    is AppRoute.Wakeup -> RouteScaffold(
-                        title = "自动叫醒",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
+                }
+                entry<AppRoute.Wakeup> {
+                    RouteScaffold("自动叫醒", true, { navController.pop() }) { pageModifier, pagePadding ->
                         SingleCardPage(modifier = pageModifier, pagePadding = pagePadding) {
                             WakeupCard(activity = activity, state = settingsState)
                         }
                     }
-                    is AppRoute.Holiday -> RouteScaffold(
-                        title = "假期/调休",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
-                        HolidayTab(
-                            activity = activity,
-                            state = holidayState,
-                            modifier = pageModifier,
-                            pagePadding = pagePadding,
-                        )
+                }
+                entry<AppRoute.Holiday> {
+                    RouteScaffold("假期/调休", true, { navController.pop() }) { pageModifier, pagePadding ->
+                        HolidayTab(activity, holidayState, pageModifier, pagePadding)
                     }
-                    is AppRoute.About -> RouteScaffold(
-                        title = "关于",
-                        canBack = true,
-                        onBack = { navigator.pop() },
-                    ) { pageModifier, pagePadding ->
-                        AboutTab(
-                            activity = activity,
-                            state = aboutState,
-                            modifier = pageModifier,
-                            pagePadding = pagePadding,
-                        )
+                }
+                entry<AppRoute.About> {
+                    RouteScaffold("关于", true, { navController.pop() }) { pageModifier, pagePadding ->
+                        AboutTab(activity, aboutState, pageModifier, pagePadding)
                     }
-                    else -> {}
                 }
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -418,46 +581,233 @@ private fun RouteScaffold(
     onBack: () -> Unit,
     content: @Composable (Modifier, PaddingValues) -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
-    val blurTintAlpha = if (MiuixTheme.colorScheme.surface.luminance() >= 0.5f) 0.70f else 0.60f
-    HazeScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                color = Color.Transparent,
-                title = title,
-                navigationIcon = {
-                    if (canBack) {
-                        top.yukonga.miuix.kmp.basic.IconButton(
-                            modifier = Modifier.size(40.dp),
-                            onClick = onBack,
-                        ) {
-                            top.yukonga.miuix.kmp.basic.Icon(
-                                modifier = Modifier.size(24.dp),
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = "Back",
-                                tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                            )
+    val backdrop = rememberLayerBackdrop()
+    val selection = remember { PageSelectionState() }
+    CompositionLocalProvider(
+        LocalPageBackdrop provides backdrop,
+        LocalPageSelection provides selection,
+    ) {
+        BackHandler(enabled = selection.active) {
+            selection.onCancel?.invoke()
+        }
+        val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                GlassTopAppBar(
+                    title = if (selection.active) "已选择 ${selection.count} 项" else title,
+                    backdrop = backdrop,
+                    scrollBehavior = scrollBehavior,
+                    defaultWindowInsetsPadding = false,
+                    navigationIcon = {
+                        AnimatedContent(
+                            targetState = selection.active,
+                            transitionSpec = {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                            },
+                            label = "selectionNavigation",
+                        ) { selecting ->
+                            if (selecting) {
+                                GlassIconButton(onClick = { selection.onCancel?.invoke() }) {
+                                    Symbol(
+                                        modifier = Modifier.size(28.dp),
+                                        symbol = MiuixIcons.Symbol.Close1,
+                                        contentDescription = "取消选择",
+                                        tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                    )
+                                }
+                            } else if (canBack) {
+                                GlassIconButton(onClick = onBack) {
+                                    Symbol(
+                                        modifier = Modifier.size(28.dp),
+                                        symbol = MiuixIcons.Symbol.ChevronBackward,
+                                        contentDescription = "Back",
+                                        tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                    )
+                                }
+                            }
                         }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                defaultWindowInsetsPadding = false,
-                titlePadding = 28.dp,
-            )
-        },
-        blurTopBar = true,
-        blurTintAlpha = blurTintAlpha,
-        contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Vertical),
-    ) { innerPadding ->
-        content(
-            Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            innerPadding,
-        )
+                    },
+                    actions = {
+                        AnimatedContent(
+                            targetState = selection.active,
+                            transitionSpec = {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                            },
+                            label = "selectionActions",
+                        ) { selecting ->
+                            if (selecting) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    GlassIconButton(onClick = { selection.onSelectAll?.invoke() }) {
+                                        Symbol(
+                                            modifier = Modifier.size(28.dp),
+                                            symbol = MiuixIcons.Symbol.SelectAll,
+                                            contentDescription = "全选",
+                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    GlassIconButton(onClick = { selection.onDelete?.invoke() }) {
+                                        Symbol(
+                                            modifier = Modifier.size(28.dp),
+                                            symbol = MiuixIcons.Symbol.Delete,
+                                            contentDescription = "删除",
+                                            tint = MiuixTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            },
+            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Vertical),
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .layerBackdrop(backdrop),
+            ) {
+                Surface(modifier = Modifier.fillMaxSize()) {}
+                content(
+                    Modifier.fillMaxSize(),
+                    innerPadding,
+                )
+            }
+        }
     }
 }
+
+@Stable
+private class PageSelectionState {
+    var active by mutableStateOf(false)
+    var count by mutableIntStateOf(0)
+    var onSelectAll: (() -> Unit)? = null
+    var onDelete: (() -> Unit)? = null
+    var onCancel: (() -> Unit)? = null
+
+    fun reset() {
+        active = false
+        count = 0
+        onSelectAll = null
+        onDelete = null
+        onCancel = null
+    }
+}
+
+private val LocalPageSelection = compositionLocalOf<PageSelectionState?> { null }
+
+@Composable
+private fun BindPageSelection(
+    active: Boolean,
+    count: Int,
+    onSelectAll: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val selection = LocalPageSelection.current ?: return
+    val currentSelectAll by rememberUpdatedState(onSelectAll)
+    val currentDelete by rememberUpdatedState(onDelete)
+    val currentCancel by rememberUpdatedState(onCancel)
+    SideEffect {
+        selection.active = active
+        selection.count = count
+        selection.onSelectAll = { currentSelectAll() }
+        selection.onDelete = { currentDelete() }
+        selection.onCancel = { currentCancel() }
+    }
+    DisposableEffect(selection) {
+        onDispose { selection.reset() }
+    }
+}
+
+@Stable
+private class IndexSelectionState {
+    var active by mutableStateOf(false)
+        private set
+    val indices = mutableStateListOf<Int>()
+
+    fun enter(index: Int) {
+        indices.clear()
+        indices.add(index)
+        active = true
+    }
+
+    fun toggle(index: Int) {
+        if (!active) return
+        if (!indices.remove(index)) indices.add(index)
+        if (indices.isEmpty()) active = false
+    }
+
+    fun selectAll(count: Int) {
+        indices.clear()
+        if (count > 0) {
+            indices.addAll(0 until count)
+            active = true
+        }
+    }
+
+    fun clear() {
+        active = false
+        indices.clear()
+    }
+
+    fun contains(index: Int): Boolean = index in indices
+}
+
+@Composable
+private fun SelectablePreference(
+    title: String,
+    summary: String? = null,
+    selecting: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = if (selecting) Role.Checkbox else Role.Button,
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
+    ) {
+        AnimatedContent(
+            targetState = selecting,
+            transitionSpec = {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+            },
+            label = "selectablePreference",
+        ) { isSelecting ->
+            if (isSelecting) {
+                CheckboxPreference(
+                    title = title,
+                    summary = summary,
+                    checked = selected,
+                    onCheckedChange = null,
+                    checkboxLocation = CheckboxLocation.End,
+                )
+            } else {
+                ArrowPreference(
+                    title = title,
+                    summary = summary,
+                    onClick = null,
+                )
+            }
+        }
+    }
+}
+
+private val LocalPageBackdrop = compositionLocalOf<Backdrop?> { null }
 
 private fun withExtraPadding(
     base: PaddingValues,
@@ -688,7 +1038,7 @@ private fun SingleCardPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = withExtraPadding(pagePadding, horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item { content() }
         item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -710,7 +1060,7 @@ private fun HomeEntryPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = withExtraPadding(pagePadding, horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
             StatusCardView(
@@ -720,75 +1070,84 @@ private fun HomeEntryPage(
         }
         item {
             PreferenceGroup(first = true) {
-                TextPreference(
+                ArrowPreference(
                     title = "测试通知",
                     summary = "发送一条测试通知以测试显示效果",
-                ) { onOpen(AppRoute.TestNotify) }
+                    onClick = { onOpen(AppRoute.TestNotify) },
+                )
             }
         }
         item {
             PreferenceGroup {
-                TextPreference(
+                ArrowPreference(
                     title = "状态栏岛自定义",
                     summary = "按上课前/中/后三个阶段配置状态栏岛与息屏展示",
-                ) { onOpen(AppRoute.StatusCustom) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.StatusCustom) },
+                )
+                ArrowPreference(
                     title = "展开态自定义",
                     summary = "按上课前/中/后三个阶段配置展开态全部文本模板",
-                ) { onOpen(AppRoute.ExpandedCustom) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.ExpandedCustom) },
+                )
+                ArrowPreference(
                     title = "背屏参数设置",
                     summary = "自定义背屏课程卡片的上方小字、主标题和下方信息",
-                ) { onOpen(AppRoute.RearParamCustom) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.RearParamCustom) },
+                )
+                ArrowPreference(
                     title = "消失时间",
                     summary = "分别管理岛消息与通知消息的消失时间和阶段触发",
-                ) { onOpen(AppRoute.Timeout) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.Timeout) },
+                )
+                ArrowPreference(
                     title = "课前提醒",
                     summary = "配置课程数据源、提前提醒、补发和时间校准",
-                ) { onOpen(AppRoute.Reminder) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.Reminder) },
+                )
+                ArrowPreference(
                     title = "上课免打扰",
                     summary = "自动化静音或勿扰",
-                ) { onOpen(AppRoute.Mute) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.Mute) },
+                )
+                ArrowPreference(
                     title = "自动叫醒",
                     summary = "根据上午下午首节课程自动设定一定时间的闹钟",
-                ) { onOpen(AppRoute.Wakeup) }
+                    onClick = { onOpen(AppRoute.Wakeup) },
+                )
             }
         }
         item {
             PreferenceGroup(last = true) {
-                TextPreference(
+                ArrowPreference(
                     title = "全局恢复默认",
                     summary = "恢复模块默认配置",
                     onClick = { showResetDialog = true },
                 )
-                TextPreference(
+                ArrowPreference(
                     title = "导入/导出配置",
                     summary = "导入或导出全部自定义配置",
                     onClick = { showConfigTransferDialog = true },
                 )
-                TextPreference(
+                ArrowPreference(
                     title = "假期/调休",
                     summary = "管理节假日与调休",
-                ) { onOpen(AppRoute.Holiday) }
-                TextPreference(
+                    onClick = { onOpen(AppRoute.Holiday) },
+                )
+                ArrowPreference(
                     title = "关于",
                     summary = "查看版本、作者信息及模块本体设置",
-                ) { onOpen(AppRoute.About) }
+                    onClick = { onOpen(AppRoute.About) },
+                )
             }
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
 
-    HyperAlertDialog(
+    ConfirmDialog(
         visible = showResetDialog,
         title = "恢复默认",
         message = "将清空所有配置并恢复默认值，是否继续？",
         cancelable = true,
-        mode = AlertDialogMode.NegativeAndPositive,
         negativeText = "取消",
         positiveText = "清空",
         onDismissRequest = { showResetDialog = false },
@@ -799,40 +1158,39 @@ private fun HomeEntryPage(
         },
     )
 
-    if (showConfigTransferDialog) {
-        OverlayDialog(
-            show = true,
-            title = "导入/导出配置",
-            onDismissRequest = { showConfigTransferDialog = false },
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(
-                    modifier = Modifier.weight(1f),
-                    text = "导入",
-                    minHeight = 50.dp,
-                    onClick = {
-                        showConfigTransferDialog = false
-                        onImportConfig()
-                    },
-                )
-                TextButton(
-                    modifier = Modifier.weight(1f),
-                    text = "导出",
-                    minHeight = 50.dp,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        showConfigTransferDialog = false
-                        onExportConfig()
-                    },
-                )
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = showConfigTransferDialog,
+        title = "导入/导出配置",
+        onDismissRequest = { showConfigTransferDialog = false },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    showConfigTransferDialog = false
+                    onImportConfig()
+                },
+            ) {
+                Text("导入", style = MiuixTheme.textStyles.button)
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            TextButton(
-                modifier = Modifier.fillMaxWidth(),
-                text = "取消",
-                minHeight = 46.dp,
-                onClick = { showConfigTransferDialog = false },
-            )
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+                onClick = {
+                    showConfigTransferDialog = false
+                    onExportConfig()
+                },
+            ) {
+                Text("导出", style = MiuixTheme.textStyles.button)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        GlassDialogButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { showConfigTransferDialog = false },
+        ) {
+            Text("取消", style = MiuixTheme.textStyles.button)
         }
     }
 }
@@ -881,21 +1239,20 @@ private fun StatusCustomPage(
     ) {
         item {
             Hint(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
                 text = "可用变量：{课名} {开始} {结束} {教室} {节次} {教师} {倒计时} {正计时}",
             )
         }
         item {
-            DismissibleHint(
+            Hint(
                 activity = activity,
-                key = "hint_status_custom_timer_rule",
+                dismissKey = "hint_status_custom_timer_rule",
                 text = "状态栏岛仅岛B支持计时变量，计时变量需放在开头，可在后面拼接文本；上课前不支持{正计时}，下课后不支持{倒计时}。",
             )
         }
         item {
-            DismissibleHint(
+            Hint(
                 activity = activity,
-                key = "hint_status_custom_conflict",
+                dismissKey = "hint_status_custom_conflict",
                 text = "保存时会做同阶段计时冲突校验：保存状态栏岛时会将展开态主要小文本1/2对齐到状态栏岛B；保存展开态时会将状态栏岛B对齐到展开态。同阶段展开态与状态栏岛B只能保留一种计时类型（正计时或倒计时）。",
             )
         }
@@ -908,13 +1265,11 @@ private fun StatusCustomPage(
                     first = i == 0,
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        TextPreference(
+                        ArrowPreference(
                             title = "岛A（左侧文字）",
-                            value = stage.tplA.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.tplA.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$label - 岛A（左侧文字）",
@@ -926,9 +1281,9 @@ private fun StatusCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "岛B（右侧文字）",
-                            value = stage.tplB.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.tplB.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$label - 岛B（右侧文字）",
@@ -940,9 +1295,9 @@ private fun StatusCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "息屏显示",
-                            value = stage.tplTicker.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.tplTicker.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$label - 息屏显示",
@@ -961,13 +1316,11 @@ private fun StatusCustomPage(
         item {
             PreferenceGroup(last = true) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     SwitchPreference(
                         title = "岛A显示图标",
-                        value = state.iconAEnabled,
+                        checked = state.iconAEnabled,
                         onCheckedChange = {
                             state.iconAEnabled = it
                             persistStatusConfig()
@@ -980,7 +1333,7 @@ private fun StatusCustomPage(
                     )
                     SwitchPreference(
                         title = "发光效果",
-                        value = state.outEffectStatusEnabled,
+                        checked = state.outEffectStatusEnabled,
                         onCheckedChange = {
                             state.outEffectStatusEnabled = it
                             persistStatusConfig()
@@ -989,7 +1342,7 @@ private fun StatusCustomPage(
                     if (state.outEffectStatusEnabled) {
                         SwitchPreference(
                             title = "发光自定义颜色",
-                            value = state.outEffectStatusCustomColorEnabled,
+                            checked = state.outEffectStatusCustomColorEnabled,
                             onCheckedChange = {
                                 state.outEffectStatusCustomColorEnabled = it
                                 persistStatusConfig()
@@ -1009,32 +1362,30 @@ private fun StatusCustomPage(
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
     editDialog?.let { spec ->
-        EditValueDialog(spec = spec, onDismiss = { editDialog = null })
+        EditValueDialog(spec = spec, onDismissFinished = { editDialog = null })
     }
-    if (showGlowColorDialog) {
-        GlowColorPickerDialog(
-            title = "选择发光颜色",
-            initialArgb = state.outEffectStatusCustomColorArgb,
-            onDismiss = { showGlowColorDialog = false },
-            onConfirm = { argb ->
-                state.outEffectStatusCustomColorArgb = argb
-                persistStatusConfig()
-                showGlowColorDialog = false
-            },
-        )
-    }
-    if (showTextColorDialog) {
-        GlowColorPickerDialog(
-            title = "选择文本颜色",
-            initialArgb = state.statusTextCustomColorArgb,
-            onDismiss = { showTextColorDialog = false },
-            onConfirm = { argb ->
-                state.statusTextCustomColorArgb = argb
-                persistStatusConfig()
-                showTextColorDialog = false
-            },
-        )
-    }
+    GlowColorPickerDialog(
+        title = "选择发光颜色",
+        show = showGlowColorDialog,
+        initialArgb = state.outEffectStatusCustomColorArgb,
+        onDismiss = { showGlowColorDialog = false },
+        onConfirm = { argb ->
+            state.outEffectStatusCustomColorArgb = argb
+            persistStatusConfig()
+            showGlowColorDialog = false
+        },
+    )
+    GlowColorPickerDialog(
+        title = "选择文本颜色",
+        show = showTextColorDialog,
+        initialArgb = state.statusTextCustomColorArgb,
+        onDismiss = { showTextColorDialog = false },
+        onConfirm = { argb ->
+            state.statusTextCustomColorArgb = argb
+            persistStatusConfig()
+            showTextColorDialog = false
+        },
+    )
 }
 
 @Composable
@@ -1075,21 +1426,19 @@ private fun RearParamCustomPage(
     ) {
         item {
             Hint(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
                 text = "当前机型：${Build.MODEL.ifBlank { "未知" }}\n" +
                         "背屏支持：${if (rearParamSupported) "支持" else "不支持"}",
             )
         }
         item {
             Hint(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
                 text = "可用变量：{课名} {开始} {结束} {教室} {节次} {教师} {倒计时} {正计时}",
             )
         }
         item {
-            DismissibleHint(
+            Hint(
                 activity = activity,
-                key = "hint_rear_param_timer_rule",
+                dismissKey = "hint_rear_param_timer_rule",
                 text = "背屏计时文字仅在通知更新时刷新。{倒计时}显示距上课或下课的时间，{正计时}显示已上课或已下课的时间。",
             )
         }
@@ -1101,63 +1450,57 @@ private fun RearParamCustomPage(
                 first = i == 0,
                 last = i == stageLabels.lastIndex,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                ) {
-                    TextPreference(
-                        title = "上方小字（line1_text）",
-                        value = stage.rearLine1.ifBlank { "未设置" },
-                        enabled = rearParamSupported,
-                        onClick = {
-                            editDialog = EditDialogSpec(
-                                title = "$label - 上方小字",
-                                initialValue = stage.rearLine1,
-                                onConfirm = {
-                                    state.stageStates[i] = stage.copy(rearLine1 = it)
-                                    persistRearParamConfig()
-                                },
-                            )
-                        },
-                    )
-                    TextPreference(
-                        title = "课程主标题（line2_text）",
-                        value = stage.rearLine2.ifBlank { "未设置" },
-                        enabled = rearParamSupported,
-                        onClick = {
-                            editDialog = EditDialogSpec(
-                                title = "$label - 课程主标题",
-                                initialValue = stage.rearLine2,
-                                onConfirm = {
-                                    state.stageStates[i] = stage.copy(rearLine2 = it)
-                                    persistRearParamConfig()
-                                },
-                            )
-                        },
-                    )
-                    TextPreference(
-                        title = "下方信息（line3_text）",
-                        value = stage.rearLine3.ifBlank { "未设置" },
-                        enabled = rearParamSupported,
-                        onClick = {
-                            editDialog = EditDialogSpec(
-                                title = "$label - 下方信息",
-                                initialValue = stage.rearLine3,
-                                onConfirm = {
-                                    state.stageStates[i] = stage.copy(rearLine3 = it)
-                                    persistRearParamConfig()
-                                },
-                            )
-                        },
-                    )
-                }
+                ArrowPreference(
+                    title = "上方小字（line1_text）",
+                    endActions = { PreferenceValue(stage.rearLine1.ifBlank { "未设置" }) },
+                    enabled = rearParamSupported,
+                    onClick = {
+                        editDialog = EditDialogSpec(
+                            title = "$label - 上方小字",
+                            initialValue = stage.rearLine1,
+                            onConfirm = {
+                                state.stageStates[i] = stage.copy(rearLine1 = it)
+                                persistRearParamConfig()
+                            },
+                        )
+                    },
+                )
+                ArrowPreference(
+                    title = "课程主标题（line2_text）",
+                    endActions = { PreferenceValue(stage.rearLine2.ifBlank { "未设置" }) },
+                    enabled = rearParamSupported,
+                    onClick = {
+                        editDialog = EditDialogSpec(
+                            title = "$label - 课程主标题",
+                            initialValue = stage.rearLine2,
+                            onConfirm = {
+                                state.stageStates[i] = stage.copy(rearLine2 = it)
+                                persistRearParamConfig()
+                            },
+                        )
+                    },
+                )
+                ArrowPreference(
+                    title = "下方信息（line3_text）",
+                    endActions = { PreferenceValue(stage.rearLine3.ifBlank { "未设置" }) },
+                    enabled = rearParamSupported,
+                    onClick = {
+                        editDialog = EditDialogSpec(
+                            title = "$label - 下方信息",
+                            initialValue = stage.rearLine3,
+                            onConfirm = {
+                                state.stageStates[i] = stage.copy(rearLine3 = it)
+                                persistRearParamConfig()
+                            },
+                        )
+                    },
+                )
             }
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
     editDialog?.let { spec ->
-        EditValueDialog(spec = spec, onDismiss = { editDialog = null })
+        EditValueDialog(spec = spec, onDismissFinished = { editDialog = null })
     }
 }
 
@@ -1205,21 +1548,20 @@ private fun ExpandedCustomPage(
     ) {
         item {
             Hint(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
                 text = "可用变量：{课名} {开始} {结束} {教室} {节次} {教师} {倒计时} {正计时}",
             )
         }
         item {
-            DismissibleHint(
+            Hint(
                 activity = activity,
-                key = "hint_expanded_custom_timer_rule",
+                dismissKey = "hint_expanded_custom_timer_rule",
                 text = "上课前不支持{正计时}，下课后不支持{倒计时}。计时变量仅主要小文本1/2支持，且不可与其他字符串拼接。",
             )
         }
         item {
-            DismissibleHint(
+            Hint(
                 activity = activity,
-                key = "hint_expanded_custom_conflict",
+                dismissKey = "hint_expanded_custom_conflict",
                 text = "保存时会做同阶段计时冲突校验：保存状态栏岛时会将展开态主要小文本1/2对齐到状态栏岛B；保存展开态时会将状态栏岛B对齐到展开态。同阶段展开态与状态栏岛B只能保留一种计时类型（正计时或倒计时）。",
             )
         }
@@ -1233,13 +1575,11 @@ private fun ExpandedCustomPage(
                     last = false,
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        TextPreference(
+                        ArrowPreference(
                             title = "主要标题",
-                            value = stage.baseTitle.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.baseTitle.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 主要标题",
@@ -1251,9 +1591,9 @@ private fun ExpandedCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "次要文本1",
-                            value = stage.baseContent.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.baseContent.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 次要文本1",
@@ -1265,9 +1605,9 @@ private fun ExpandedCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "次要文本2",
-                            value = stage.baseSubcontent.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.baseSubcontent.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 次要文本2",
@@ -1279,9 +1619,9 @@ private fun ExpandedCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "前置文本1",
-                            value = stage.hintContent.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.hintContent.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 前置文本1",
@@ -1293,9 +1633,9 @@ private fun ExpandedCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "前置文本2",
-                            value = stage.hintSubcontent.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.hintSubcontent.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 前置文本2",
@@ -1307,9 +1647,9 @@ private fun ExpandedCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "主要小文本1",
-                            value = stage.hintTitle.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.hintTitle.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 主要小文本1",
@@ -1321,9 +1661,9 @@ private fun ExpandedCustomPage(
                                 )
                             },
                         )
-                        TextPreference(
+                        ArrowPreference(
                             title = "主要小文本2",
-                            value = stage.hintSubtitle.ifBlank { "未设置" },
+                            endActions = { PreferenceValue(stage.hintSubtitle.ifBlank { "未设置" }) },
                             onClick = {
                                 editDialog = EditDialogSpec(
                                     title = "$title - 主要小文本2",
@@ -1342,13 +1682,11 @@ private fun ExpandedCustomPage(
         item {
             PreferenceGroup(last = true) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     SwitchPreference(
                         title = "发光效果",
-                        value = state.outEffectExpandEnabled,
+                        checked = state.outEffectExpandEnabled,
                         onCheckedChange = {
                             state.outEffectExpandEnabled = it
                             persistExpandedConfig()
@@ -1357,7 +1695,7 @@ private fun ExpandedCustomPage(
                     if (state.outEffectExpandEnabled) {
                         SwitchPreference(
                             title = "发光自定义颜色",
-                            value = state.outEffectExpandCustomColorEnabled,
+                            checked = state.outEffectExpandCustomColorEnabled,
                             onCheckedChange = {
                                 state.outEffectExpandCustomColorEnabled = it
                                 persistExpandedConfig()
@@ -1377,19 +1715,18 @@ private fun ExpandedCustomPage(
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
     editDialog?.let { spec ->
-        EditValueDialog(spec = spec, onDismiss = { editDialog = null })
+        EditValueDialog(spec = spec, onDismissFinished = { editDialog = null })
     }
-    if (showColorDialog) {
-        GlowColorPickerDialog(
-            initialArgb = state.outEffectExpandCustomColorArgb,
-            onDismiss = { showColorDialog = false },
-            onConfirm = { argb ->
-                state.outEffectExpandCustomColorArgb = argb
-                persistExpandedConfig()
-                showColorDialog = false
-            },
-        )
-    }
+    GlowColorPickerDialog(
+        show = showColorDialog,
+        initialArgb = state.outEffectExpandCustomColorArgb,
+        onDismiss = { showColorDialog = false },
+        onConfirm = { argb ->
+            state.outEffectExpandCustomColorArgb = argb
+            persistExpandedConfig()
+            showColorDialog = false
+        },
+    )
 }
 
 private fun formatColorHexArgb(argb: Int): String {
@@ -1424,7 +1761,7 @@ private fun GlowColorValuePreference(
 ) {
     val previewColor = Color(argb)
     val borderColor = if (previewColor.luminance() > 0.92f) {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+        MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.32f)
     } else {
         Color.Transparent
     }
@@ -1462,14 +1799,16 @@ private fun GlowColorValuePreference(
 @Composable
 private fun GlowColorPickerDialog(
     title: String = "选择发光颜色",
+    show: Boolean,
     initialArgb: Int,
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    var pickedColor by remember(initialArgb) { mutableStateOf(Color(initialArgb)) }
-    var hexInput by remember(initialArgb) { mutableStateOf(formatColorHexArgb(initialArgb)) }
-    OverlayDialog(
-        show = true,
+    var pickedColor by remember(initialArgb, show) { mutableStateOf(Color(initialArgb)) }
+    var hexInput by remember(initialArgb, show) { mutableStateOf(formatColorHexArgb(initialArgb)) }
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -1502,19 +1841,19 @@ private fun GlowColorPickerDialog(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(pickedColor.toArgb()) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -1522,23 +1861,22 @@ private fun GlowColorPickerDialog(
 @Composable
 private fun StatusCardView(active: Boolean, frameworkDesc: String) {
     val bg = if (active) {
-        MaterialTheme.colorScheme.primaryContainer
+        MiuixTheme.colorScheme.primaryContainer
     } else {
-        Color(0xFFFFD6D6)
+        MiuixTheme.colorScheme.errorContainer
     }
     val onColor = if (active) {
-        MaterialTheme.colorScheme.onPrimaryContainer
+        MiuixTheme.colorScheme.onPrimaryContainer
     } else {
-        Color(0xFF7A0000)
+        MiuixTheme.colorScheme.onErrorContainer
     }
     Card(
-        colors = CardDefaults.cardColors(containerColor = bg),
-        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.defaultColors(color = bg),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.Image(
@@ -1551,7 +1889,7 @@ private fun StatusCardView(active: Boolean, frameworkDesc: String) {
                 Text(
                     text = if (active) "模块已激活" else "模块未激活",
                     color = onColor,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MiuixTheme.textStyles.title4,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(modifier = Modifier.height(3.dp))
@@ -1562,7 +1900,7 @@ private fun StatusCardView(active: Boolean, frameworkDesc: String) {
                         "LSPosed Service 未连接，请检查模块启用与框架状态"
                     },
                     color = onColor.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MiuixTheme.textStyles.body2,
                 )
             }
         }
@@ -1572,20 +1910,18 @@ private fun StatusCardView(active: Boolean, frameworkDesc: String) {
 @Composable
 private fun TestNotifyCard(activity: MainActivity, state: SettingsComposeState) {
     var editDialog by remember { mutableStateOf<EditDialogSpec?>(null) }
-    DismissibleHint(
+    Hint(
         activity = activity,
-        key = "hint_test_notify",
+        dismissKey = "hint_test_notify",
         text = "发送一条模拟课程提醒，验证超级岛效果是否正常。如果未发送，请强制停止作用域和模块重试。如果测试通知正常但实际提醒失效，请在桌面或负一屏添加小爱课程表小组件。",
     )
     PreferenceGroup(first = true, last = true) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            TextPreference(
+            ArrowPreference(
                 title = "课程名称",
-                value = state.courseName.ifBlank { "未设置" },
+                endActions = { PreferenceValue(state.courseName.ifBlank { "未设置" }) },
                 onClick = {
                     editDialog = EditDialogSpec(
                         title = "课程名称",
@@ -1594,9 +1930,9 @@ private fun TestNotifyCard(activity: MainActivity, state: SettingsComposeState) 
                     )
                 },
             )
-            TextPreference(
+            ArrowPreference(
                 title = "教室",
-                value = state.classroom.ifBlank { "未设置" },
+                endActions = { PreferenceValue(state.classroom.ifBlank { "未设置" }) },
                 onClick = {
                     editDialog = EditDialogSpec(
                         title = "教室",
@@ -1615,14 +1951,16 @@ private fun TestNotifyCard(activity: MainActivity, state: SettingsComposeState) 
                         Toast.LENGTH_SHORT,
                     ).show()
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             ) {
                 Text("发送测试通知")
             }
         }
     }
     editDialog?.let { spec ->
-        EditValueDialog(spec = spec, onDismiss = { editDialog = null })
+        EditValueDialog(spec = spec, onDismissFinished = { editDialog = null })
     }
 }
 
@@ -1630,37 +1968,16 @@ private fun TestNotifyCard(activity: MainActivity, state: SettingsComposeState) 
 private fun MutedText(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.75f),
     )
-}
-
-@Composable
-private fun DismissibleHint(
-    activity: MainActivity,
-    key: String,
-    text: String,
-) {
-    var dismissed by remember(key) {
-        mutableStateOf(activity.uiIsHintDismissed(key))
-    }
-    if (!dismissed) {
-        Hint(
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
-            text = text,
-            closeable = true,
-        ) {
-            dismissed = true
-            activity.uiSetHintDismissed(key, true)
-        }
-    }
 }
 
 @Composable
 private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
     val context = LocalContext.current
     val stageLabels = remember { listOf("通知后", "上课后", "下课后") }
-    val stageEntries = remember(stageLabels) { stageLabels.map { DropDownEntry(title = it) } }
+    val stageEntries = stageLabels
 
     val islandVals = remember(state.timeoutState) { state.timeoutState.islandVals.toMutableList() }
     val islandUnits = remember(state.timeoutState) {
@@ -1728,9 +2045,9 @@ private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
         state.timeoutState = saved
     }
 
-    DismissibleHint(
+    Hint(
         activity = activity,
-        key = "hint_timeout",
+        dismissKey = "hint_timeout",
         text = "通知消失时岛随之消失；岛消失不影响通知。默认 = 使用系统值（岛 3600 秒，通知 720 分钟）",
     )
 
@@ -1739,10 +2056,10 @@ private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
             title = "岛消失 · $label",
             first = idx == 0,
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 SwitchPreference(
                     title = "默认",
-                    value = islandDefaults[idx],
+                    checked = islandDefaults[idx],
                     onCheckedChange = {
                         islandDefaults[idx] = it
                         if (!it && islandVals[idx] <= 0) {
@@ -1752,9 +2069,9 @@ private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
                     },
                 )
                 if (!islandDefaults[idx]) {
-                    TextPreference(
+                    ArrowPreference(
                         title = "时长",
-                        value = formatTimeoutDuration(islandVals[idx], islandUnits[idx]),
+                        endActions = { PreferenceValue(formatTimeoutDuration(islandVals[idx], islandUnits[idx])) },
                         onClick = { islandPickerStage = idx },
                     )
                 }
@@ -1762,19 +2079,19 @@ private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
         }
     }
 
-    DismissibleHint(
+    Hint(
         activity = activity,
-        key = "hint_timeout_notify_expire",
+        dismissKey = "hint_timeout_notify_expire",
         text = "设置时间到达后，将取消通知，后续将不再更新状态（上课/下课）。",
     )
     PreferenceGroup(
         title = "通知消失",
         last = true,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             SwitchPreference(
                 title = "默认",
-                value = notifGlobalDefault,
+                checked = notifGlobalDefault,
                 onCheckedChange = {
                     notifGlobalDefault = it
                     if (!it && notifVals[notifStage] <= 0) {
@@ -1784,11 +2101,11 @@ private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
                 },
             )
             if (!notifGlobalDefault) {
-                DropDownPreference(
+                GlassDropdownPreference(
                     title = "触发阶段",
-                    entries = stageEntries,
-                    value = notifStage,
-                    mode = DropDownMode.Popup,
+                    items = stageEntries,
+                    selectedIndex = notifStage,
+                    backdrop = LocalPageBackdrop.current,
                     onSelectedIndexChange = { newIndex ->
                         notifStage = newIndex.coerceIn(0, stageLabels.lastIndex)
                         if (notifVals[notifStage] <= 0) {
@@ -1797,46 +2114,45 @@ private fun TimeoutCard(activity: MainActivity, state: SettingsComposeState) {
                         persistTimeoutStateNow()
                     },
                 )
-                TextPreference(
+                ArrowPreference(
                     title = "时长",
-                    value = formatTimeoutDuration(notifVals[notifStage], notifUnits[notifStage]),
+                    endActions = { PreferenceValue(formatTimeoutDuration(notifVals[notifStage], notifUnits[notifStage])) },
                     onClick = { showNotifPicker = true },
                 )
             }
         }
     }
 
-    if (islandPickerStage in stageLabels.indices) {
-        val stage = islandPickerStage
-        MiuixDurationPickerDialog(
-            title = "岛消失时长（${stageLabels[stage]}）",
-            initialValue = islandVals[stage].takeIf { it > 0 } ?: 1,
-            initialUnit = islandUnits[stage],
-            onDismiss = { islandPickerStage = -1 },
-            onConfirm = { value, unit ->
-                islandVals[stage] = value
-                islandUnits[stage] = unit
-                islandDefaults[stage] = false
-                persistTimeoutStateNow()
-                islandPickerStage = -1
-            },
-        )
-    }
-    if (showNotifPicker && !notifGlobalDefault) {
-        MiuixDurationPickerDialog(
-            title = "通知消失时长",
-            initialValue = notifVals[notifStage].takeIf { it > 0 } ?: 1,
-            initialUnit = notifUnits[notifStage],
-            onDismiss = { showNotifPicker = false },
-            onConfirm = { value, unit ->
-                notifVals[notifStage] = value
-                notifUnits[notifStage] = unit
-                notifGlobalDefault = false
-                persistTimeoutStateNow()
-                showNotifPicker = false
-            },
-        )
-    }
+    val islandPickerVisible = islandPickerStage in stageLabels.indices
+    val islandPickerIndex = islandPickerStage.coerceIn(stageLabels.indices)
+    MiuixDurationPickerDialog(
+        title = "岛消失时长（${stageLabels[islandPickerIndex]}）",
+        show = islandPickerVisible,
+        initialValue = islandVals[islandPickerIndex].takeIf { it > 0 } ?: 1,
+        initialUnit = islandUnits[islandPickerIndex],
+        onDismiss = { islandPickerStage = -1 },
+        onConfirm = { value, unit ->
+            islandVals[islandPickerIndex] = value
+            islandUnits[islandPickerIndex] = unit
+            islandDefaults[islandPickerIndex] = false
+            persistTimeoutStateNow()
+            islandPickerStage = -1
+        },
+    )
+    MiuixDurationPickerDialog(
+        title = "通知消失时长",
+        show = showNotifPicker && !notifGlobalDefault,
+        initialValue = notifVals[notifStage].takeIf { it > 0 } ?: 1,
+        initialUnit = notifUnits[notifStage],
+        onDismiss = { showNotifPicker = false },
+        onConfirm = { value, unit ->
+            notifVals[notifStage] = value
+            notifUnits[notifStage] = unit
+            notifGlobalDefault = false
+            persistTimeoutStateNow()
+            showNotifPicker = false
+        },
+    )
 }
 
 @Composable
@@ -1844,9 +2160,9 @@ private fun ReminderCard(activity: MainActivity, state: SettingsComposeState) {
     var showReminderPicker by remember { mutableStateOf(false) }
     val dataSourceEntries = remember {
         listOf(
-            DropDownEntry(title = "超级小爱"),
-            DropDownEntry(title = "WakeUp"),
-            DropDownEntry(title = "拾光"),
+            "超级小爱",
+            "WakeUp",
+            "拾光",
         )
     }
     val dataSourceIndex = when {
@@ -1854,67 +2170,62 @@ private fun ReminderCard(activity: MainActivity, state: SettingsComposeState) {
         state.courseDataSource.equals("shiguang", ignoreCase = true) -> 2
         else -> 0
     }
-    DismissibleHint(
+    Hint(
         activity = activity,
-        key = "hint_reminder",
+        dismissKey = "hint_reminder",
         text = "自定义设置通知发送时机",
     )
     PreferenceGroup(first = true) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            DropDownPreference(
-                title = "课程数据源",
-                summary = "通知仍由超级小爱发出",
-                entries = dataSourceEntries,
-                value = dataSourceIndex,
-                mode = DropDownMode.Popup,
-                onSelectedIndexChange = {
-                    val source = when (it) {
-                        1 -> "wakeup"
-                        2 -> "shiguang"
-                        else -> "xiaoai"
-                    }
-                    activity.uiEnsureScopeForCourseDataSource(source) {
-                        state.courseDataSource = source
-                        activity.uiEditConfigPrefs().putString("course_data_source", source).apply()
-                        activity.uiOnCourseDataSourceChanged(source)
-                    }
-                },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            SwitchPreference(
-                title = "补发机制（全局）",
-                summary = "是否在错过提醒时间时补发，由于通知已稳定，不建议启用。",
-                value = state.repostEnabled,
-                onCheckedChange = {
-                    state.repostEnabled = it
-                    activity.uiEditConfigPrefs().putBoolean("repost_enabled", it).apply()
-                },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            TextPreference(
-                title = "提前提醒",
-                value = "${state.reminderMinutes.ifBlank { "15" }} 分钟",
-                onClick = {
-                    showReminderPicker = true
-                },
-            )
-        }
-    }
-    TimeCalibrationGroup(activity, state)
-    if (showReminderPicker) {
-        MiuixNumberPickerDialog(
+        GlassDropdownPreference(
+            title = "课程数据源",
+            summary = "通知仍由超级小爱发出",
+            items = dataSourceEntries,
+            selectedIndex = dataSourceIndex,
+            backdrop = LocalPageBackdrop.current,
+            onSelectedIndexChange = {
+                val source = when (it) {
+                    1 -> "wakeup"
+                    2 -> "shiguang"
+                    else -> "xiaoai"
+                }
+                activity.uiEnsureScopeForCourseDataSource(source) {
+                    state.courseDataSource = source
+                    activity.uiEditConfigPrefs().putString("course_data_source", source).apply()
+                    activity.uiOnCourseDataSourceChanged(source)
+                }
+            },
+        )
+        SwitchPreference(
+            title = "补发机制（全局）",
+            summary = "是否在错过提醒时间时补发，由于通知已稳定，不建议启用。",
+            checked = state.repostEnabled,
+            onCheckedChange = {
+                state.repostEnabled = it
+                activity.uiEditConfigPrefs().putBoolean("repost_enabled", it).apply()
+            },
+        )
+        ArrowPreference(
             title = "提前提醒",
-            initialValue = state.reminderMinutes.toIntOrNull() ?: 15,
-            minValue = 0,
-            maxValue = MAX_MINUTE_VALUE,
-            onDismiss = { showReminderPicker = false },
-            onConfirm = {
-                state.reminderMinutes = it.toString()
-                activity.uiEditConfigPrefs().putInt("reminder_minutes_before", it).apply()
-                showReminderPicker = false
+            endActions = { PreferenceValue("${state.reminderMinutes.ifBlank { "15" }} 分钟") },
+            onClick = {
+                showReminderPicker = true
             },
         )
     }
+    TimeCalibrationGroup(activity, state)
+    MiuixNumberPickerDialog(
+        title = "提前提醒",
+        show = showReminderPicker,
+        initialValue = state.reminderMinutes.toIntOrNull() ?: 15,
+        minValue = 0,
+        maxValue = MAX_MINUTE_VALUE,
+        onDismiss = { showReminderPicker = false },
+        onConfirm = {
+            state.reminderMinutes = it.toString()
+            activity.uiEditConfigPrefs().putInt("reminder_minutes_before", it).apply()
+            showReminderPicker = false
+        },
+    )
 }
 
 @Composable
@@ -1937,49 +2248,49 @@ private fun TimeCalibrationGroup(activity: MainActivity, state: SettingsComposeS
     }
 
     PreferenceGroup(title = "时间校准", last = true) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            TextPreference(
-                title = "今日偏移",
-                summary = "铃声比课表晚选正数，早选负数",
-                value = signedSeconds(offset),
-                onClick = { editDaily = false },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            TextPreference(
-                title = "每日偏移",
-                summary = "从明天起每天累加，设为 0 停止累加",
-                value = signedSeconds(calibration.dailySeconds),
-                onClick = { editDaily = true },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            TextPreference(
-                title = "重置偏移",
-                summary = "将今日偏移归零，保留每日偏移",
-                onClick = { showReset = true },
-            )
-        }
-    }
-    editDaily?.let { daily ->
-        val limit = if (daily) CourseTimeCalibration.MAX_DAILY_SECONDS else maxOf(3600, kotlin.math.abs(offset))
-        MiuixNumberPickerDialog(
-            title = if (daily) "每日偏移" else "今日偏移",
-            initialValue = if (daily) calibration.dailySeconds else offset,
-            minValue = -limit,
-            maxValue = limit,
-            label = ::signedSeconds,
-            onDismiss = { editDaily = null },
-            onConfirm = { seconds ->
-                val date = LocalDate.now()
-                save(if (daily) calibration.withDailyOffset(date, seconds) else calibration.withOffset(date, seconds))
-                editDaily = null
-            },
+        ArrowPreference(
+            title = "今日偏移",
+            summary = "铃声比课表晚选正数，早选负数",
+            endActions = { PreferenceValue(signedSeconds(offset)) },
+            onClick = { editDaily = false },
+        )
+        ArrowPreference(
+            title = "每日偏移",
+            summary = "从明天起每天累加，设为 0 停止累加",
+            endActions = { PreferenceValue(signedSeconds(calibration.dailySeconds)) },
+            onClick = { editDaily = true },
+        )
+        ArrowPreference(
+            title = "重置偏移",
+            summary = "将今日偏移归零，保留每日偏移",
+            onClick = { showReset = true },
         )
     }
-    HyperAlertDialog(
+    val editingDaily = editDaily
+    val editLimit = if (editingDaily == true) {
+        CourseTimeCalibration.MAX_DAILY_SECONDS
+    } else {
+        maxOf(3600, kotlin.math.abs(offset))
+    }
+    MiuixNumberPickerDialog(
+        title = if (editingDaily == true) "每日偏移" else "今日偏移",
+        show = editingDaily != null,
+        initialValue = if (editingDaily == true) calibration.dailySeconds else offset,
+        minValue = -editLimit,
+        maxValue = editLimit,
+        label = ::signedSeconds,
+        onDismiss = { editDaily = null },
+        onConfirm = { seconds ->
+            val daily = editingDaily == true
+            val date = LocalDate.now()
+            save(if (daily) calibration.withDailyOffset(date, seconds) else calibration.withOffset(date, seconds))
+            editDaily = null
+        },
+    )
+    ConfirmDialog(
         visible = showReset,
         title = "重置偏移",
         message = "确定将今日偏移重置为 0 秒吗？每日偏移将保留。",
-        mode = AlertDialogMode.NegativeAndPositive,
         negativeText = "取消",
         positiveText = "重置",
         onDismissRequest = { showReset = false },
@@ -1997,10 +2308,10 @@ private fun signedSeconds(seconds: Int) = if (seconds > 0) "+$seconds 秒" else 
 private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
     val buttonModeEntries = remember {
         listOf(
-            DropDownEntry(title = "静音"),
-            DropDownEntry(title = "勿扰"),
-            DropDownEntry(title = "两者"),
-            DropDownEntry(title = "逃课"),
+            "静音",
+            "勿扰",
+            "两者",
+            "逃课",
         )
     }
     fun persistMuteConfigNow() {
@@ -2029,7 +2340,7 @@ private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
             SwitchPreference(
                 title = "上课自动静音",
                 summary = "课程开始前指定时间将手机调为静音",
-                value = state.muteEnabled,
+                checked = state.muteEnabled,
                 onCheckedChange = {
                     state.muteEnabled = it
                     persistMuteConfigNow()
@@ -2042,11 +2353,10 @@ private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
             SwitchPreference(
                 title = "下课自动恢复铃声",
                 summary = "课程结束后指定时间恢复正常响铃",
-                value = state.unmuteEnabled,
+                checked = state.unmuteEnabled,
                 onCheckedChange = {
                     state.unmuteEnabled = it
                     persistMuteConfigNow()
@@ -2059,13 +2369,10 @@ private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-
             SwitchPreference(
                 title = "上课自动开启勿扰",
                 summary = "课程开始前指定时间开启勿扰模式",
-                value = state.dndEnabled,
+                checked = state.dndEnabled,
                 onCheckedChange = {
                     state.dndEnabled = it
                     persistMuteConfigNow()
@@ -2078,11 +2385,10 @@ private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
             SwitchPreference(
                 title = "下课自动关闭勿扰",
                 summary = "课程结束后指定时间关闭勿扰，恢复正常通知",
-                value = state.undndEnabled,
+                checked = state.undndEnabled,
                 onCheckedChange = {
                     state.undndEnabled = it
                     persistMuteConfigNow()
@@ -2096,9 +2402,9 @@ private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
             }
         }
     }
-    DismissibleHint(
+    Hint(
         activity = activity,
-        key = "hint_island_button_mode",
+        dismissKey = "hint_island_button_mode",
         text = "设置上课岛上显示的按钮执行的操作。两者即同时勿扰和静音，在岛上显示为静默。",
     )
     PreferenceGroup(
@@ -2107,11 +2413,11 @@ private fun MuteCard(activity: MainActivity, state: SettingsComposeState) {
         last = true,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            DropDownPreference(
+            GlassDropdownPreference(
                 title = "按钮模式",
-                entries = buttonModeEntries,
-                value = state.islandButtonMode.coerceIn(0, 3),
-                mode = DropDownMode.Popup,
+                items = buttonModeEntries,
+                selectedIndex = state.islandButtonMode.coerceIn(0, 3),
+                backdrop = LocalPageBackdrop.current,
                 onSelectedIndexChange = {
                     state.islandButtonMode = it
                     persistMuteConfigNow()
@@ -2133,25 +2439,23 @@ private fun MinuteEditor(
     val safeMin = minValue.coerceAtLeast(0)
     val safeMax = maxOf(safeMin, maxValue)
     val current = (value.toIntOrNull() ?: safeMin).coerceIn(safeMin, safeMax)
-    Spacer(modifier = Modifier.height(8.dp))
-    TextPreference(
+    ArrowPreference(
         title = label,
-        value = "$current 分钟",
+        endActions = { PreferenceValue("$current 分钟") },
         onClick = { showMinutePicker = true },
     )
-    if (showMinutePicker) {
-        MiuixNumberPickerDialog(
-            title = label,
-            initialValue = current,
-            minValue = safeMin,
-            maxValue = safeMax,
-            onDismiss = { showMinutePicker = false },
-            onConfirm = {
-                onValue(it.toString())
-                showMinutePicker = false
-            },
-        )
-    }
+    MiuixNumberPickerDialog(
+        title = label,
+        show = showMinutePicker,
+        initialValue = current,
+        minValue = safeMin,
+        maxValue = safeMax,
+        onDismiss = { showMinutePicker = false },
+        onConfirm = {
+            onValue(it.toString())
+            showMinutePicker = false
+        },
+    )
 }
 
 @Composable
@@ -2166,29 +2470,30 @@ private fun SectionEditor(
     val safeMin = minSec.coerceAtLeast(1)
     val safeMax = maxOf(safeMin, maxSec)
     val currentSec = (value.toIntOrNull() ?: safeMin).coerceIn(safeMin, safeMax)
-    Spacer(modifier = Modifier.height(8.dp))
-    TextPreference(
+    ArrowPreference(
         title = label,
-        value = "第${currentSec}节",
+        summary = "第${currentSec}节",
         onClick = { showPicker = true },
     )
-    if (showPicker) {
-        MiuixSectionPickerDialog(
-            title = label,
-            initialSec = currentSec,
-            minSec = safeMin,
-            maxSec = safeMax,
-            onDismiss = { showPicker = false },
-            onConfirm = {
-                onValue(it.toString())
-                showPicker = false
-            },
-        )
-    }
+    MiuixSectionPickerDialog(
+        title = label,
+        show = showPicker,
+        initialSec = currentSec,
+        minSec = safeMin,
+        maxSec = safeMax,
+        onDismiss = { showPicker = false },
+        onConfirm = {
+            onValue(it.toString())
+            showPicker = false
+        },
+    )
 }
 
 @Composable
 private fun WakeupCard(activity: MainActivity, state: SettingsComposeState) {
+    val morningSelection = remember { IndexSelectionState() }
+    val afternoonSelection = remember { IndexSelectionState() }
+    var pendingDeleteRules by remember { mutableStateOf(false) }
     val morningBoundary = (state.wakeupMorningLastSec.toIntOrNull() ?: 4).coerceAtLeast(1)
     val afternoonBoundary = (state.wakeupAfternoonFirstSec.toIntOrNull() ?: 5).coerceAtLeast(1)
     val morningRuleMax = morningBoundary
@@ -2226,57 +2531,82 @@ private fun WakeupCard(activity: MainActivity, state: SettingsComposeState) {
             .apply()
     }
 
-    DismissibleHint(
+    val activeRuleSelection = when {
+        morningSelection.active -> morningSelection
+        afternoonSelection.active -> afternoonSelection
+        else -> null
+    }
+    BindPageSelection(
+        active = activeRuleSelection != null,
+        count = activeRuleSelection?.indices?.size ?: 0,
+        onSelectAll = {
+            when {
+                morningSelection.active -> {
+                    afternoonSelection.clear()
+                    morningSelection.selectAll(state.wakeupMorningRules.size)
+                }
+                afternoonSelection.active -> {
+                    morningSelection.clear()
+                    afternoonSelection.selectAll(state.wakeupAfternoonRules.size)
+                }
+            }
+        },
+        onDelete = {
+            if (activeRuleSelection != null) pendingDeleteRules = true
+        },
+        onCancel = {
+            morningSelection.clear()
+            afternoonSelection.clear()
+        },
+    )
+
+    Hint(
         activity = activity,
-        key = "hint_wakeup",
+        dismissKey = "hint_wakeup",
         text = "根据课表在系统时钟创建叫醒闹钟",
     )
     PreferenceGroup(first = true, last = false) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
-                title = "上午自动叫醒",
-                summary = "根据上午第一次课的节次指定闹钟设置",
-                value = state.wakeupMorningEnabled,
-                onCheckedChange = {
-                    if (it) {
-                        activity.uiEnsureScopeForWakeupEnable {
-                            state.wakeupMorningEnabled = true
-                            persistWakeupConfigNow()
-                        }
-                        return@SwitchPreference
+        SwitchPreference(
+            title = "上午自动叫醒",
+            summary = "根据上午第一次课的节次指定闹钟设置",
+            checked = state.wakeupMorningEnabled,
+            onCheckedChange = {
+                if (it) {
+                    activity.uiEnsureScopeForWakeupEnable {
+                        state.wakeupMorningEnabled = true
+                        persistWakeupConfigNow()
                     }
-                    state.wakeupMorningEnabled = it
-                    persistWakeupConfigNow()
-                },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            SwitchPreference(
-                title = "下午自动叫醒",
-                summary = "根据下午第一次课的节次指定闹钟设置",
-                value = state.wakeupAfternoonEnabled,
-                onCheckedChange = {
-                    if (it) {
-                        activity.uiEnsureScopeForWakeupEnable {
-                            state.wakeupAfternoonEnabled = true
-                            persistWakeupConfigNow()
-                        }
-                        return@SwitchPreference
+                    return@SwitchPreference
+                }
+                state.wakeupMorningEnabled = it
+                persistWakeupConfigNow()
+            },
+        )
+        SwitchPreference(
+            title = "下午自动叫醒",
+            summary = "根据下午第一次课的节次指定闹钟设置",
+            checked = state.wakeupAfternoonEnabled,
+            onCheckedChange = {
+                if (it) {
+                    activity.uiEnsureScopeForWakeupEnable {
+                        state.wakeupAfternoonEnabled = true
+                        persistWakeupConfigNow()
                     }
-                    state.wakeupAfternoonEnabled = it
-                    persistWakeupConfigNow()
-                },
-            )
-            SwitchPreference(
-                title = "闹钟震动",
-                summary = "控制自动创建的系统闹钟是否震动",
-                value = state.wakeupAlarmVibrateEnabled,
-                onCheckedChange = {
-                    state.wakeupAlarmVibrateEnabled = it
-                    persistWakeupConfigNow()
-                },
-            )
-        }
+                    return@SwitchPreference
+                }
+                state.wakeupAfternoonEnabled = it
+                persistWakeupConfigNow()
+            },
+        )
+        SwitchPreference(
+            title = "闹钟震动",
+            summary = "控制自动创建的系统闹钟是否震动",
+            checked = state.wakeupAlarmVibrateEnabled,
+            onCheckedChange = {
+                state.wakeupAlarmVibrateEnabled = it
+                persistWakeupConfigNow()
+            },
+        )
     }
     if (state.wakeupMorningEnabled) {
         PreferenceGroup(
@@ -2284,15 +2614,24 @@ private fun WakeupCard(activity: MainActivity, state: SettingsComposeState) {
             first = false,
             last = false,
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                WakeRuleList(
-                    rules = state.wakeupMorningRules,
-                    defaultRule = WakeRule("1", "7", "00"),
-                    minSec = 1,
-                    maxSec = morningRuleMax,
-                    onChanged = { persistWakeupConfigNow() },
-                )
-            }
+            WakeRuleList(
+                rules = state.wakeupMorningRules,
+                defaultRule = WakeRule("1", "7", "00"),
+                minSec = 1,
+                maxSec = morningRuleMax,
+                selecting = morningSelection.active,
+                selectedIndices = if (morningSelection.active) morningSelection.indices else emptySet(),
+                onEnterSelection = { index ->
+                    afternoonSelection.clear()
+                    morningSelection.enter(index)
+                },
+                onToggleSelection = { index -> morningSelection.toggle(index) },
+                onEditRequested = {
+                    afternoonSelection.clear()
+                    morningSelection.clear()
+                },
+                onChanged = { persistWakeupConfigNow() },
+            )
         }
     }
     if (state.wakeupAfternoonEnabled) {
@@ -2301,21 +2640,30 @@ private fun WakeupCard(activity: MainActivity, state: SettingsComposeState) {
             first = false,
             last = false,
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                WakeRuleList(
-                    rules = state.wakeupAfternoonRules,
-                    defaultRule = WakeRule("5", "12", "00"),
-                    minSec = afternoonBoundary,
-                    maxSec = maxOf(30, afternoonBoundary, knownMaxSec),
-                    onChanged = { persistWakeupConfigNow() },
-                )
-            }
+            WakeRuleList(
+                rules = state.wakeupAfternoonRules,
+                defaultRule = WakeRule("5", "12", "00"),
+                minSec = afternoonBoundary,
+                maxSec = maxOf(30, afternoonBoundary, knownMaxSec),
+                selecting = afternoonSelection.active,
+                selectedIndices = if (afternoonSelection.active) afternoonSelection.indices else emptySet(),
+                onEnterSelection = { index ->
+                    morningSelection.clear()
+                    afternoonSelection.enter(index)
+                },
+                onToggleSelection = { index -> afternoonSelection.toggle(index) },
+                onEditRequested = {
+                    morningSelection.clear()
+                    afternoonSelection.clear()
+                },
+                onChanged = { persistWakeupConfigNow() },
+            )
         }
     }
 
-    DismissibleHint(
+    Hint(
         activity = activity,
-        key = "hint_wakeup_section_boundary",
+        dismissKey = "hint_wakeup_section_boundary",
         text = "用于区分上午/下午课程边界",
     )
     PreferenceGroup(
@@ -2344,6 +2692,48 @@ private fun WakeupCard(activity: MainActivity, state: SettingsComposeState) {
             }
         }
     }
+
+    ConfirmDialog(
+        visible = pendingDeleteRules,
+        title = "删除规则",
+        message = "确定删除已选择的 ${activeRuleSelection?.indices?.size ?: 0} 条规则吗？",
+        negativeText = "取消",
+        positiveText = "删除",
+        onDismissRequest = { pendingDeleteRules = false },
+        onNegativeButton = { pendingDeleteRules = false },
+        onPositiveButton = {
+            pendingDeleteRules = false
+            val deletingMorning = morningSelection.active
+            val deletingAfternoon = afternoonSelection.active
+            val selected = when {
+                deletingMorning -> morningSelection.indices.toList()
+                deletingAfternoon -> afternoonSelection.indices.toList()
+                else -> emptyList()
+            }
+            if (selected.isNotEmpty()) {
+                when {
+                    deletingMorning -> {
+                        selected.sortedDescending().forEach { index ->
+                            if (index in state.wakeupMorningRules.indices) {
+                                state.wakeupMorningRules.removeAt(index)
+                            }
+                        }
+                        morningSelection.clear()
+                    }
+                    deletingAfternoon -> {
+                        selected.sortedDescending().forEach { index ->
+                            if (index in state.wakeupAfternoonRules.indices) {
+                                state.wakeupAfternoonRules.removeAt(index)
+                            }
+                        }
+                        afternoonSelection.clear()
+                    }
+                }
+                persistWakeupConfigNow()
+                Toast.makeText(activity, "已删除 ${selected.size} 条规则", Toast.LENGTH_SHORT).show()
+            }
+        },
+    )
 }
 
 @Composable
@@ -2352,202 +2742,156 @@ private fun WakeRuleList(
     defaultRule: WakeRule,
     minSec: Int = 1,
     maxSec: Int = 30,
+    selecting: Boolean = false,
+    selectedIndices: Collection<Int> = emptySet(),
+    onEnterSelection: (Int) -> Unit = {},
+    onToggleSelection: (Int) -> Unit = {},
+    onEditRequested: () -> Unit = {},
     onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val safeMin = minSec.coerceAtLeast(1)
     val safeMax = maxOf(safeMin, maxSec)
     var editingIndex by remember { mutableIntStateOf(-1) }
-    var pendingDeleteIndex by remember { mutableIntStateOf(-1) }
-    Column {
-        rules.forEachIndexed { index, rule ->
-            WakeRuleRow(
-                index = index,
-                rule = rule,
-                onEdit = { editingIndex = index },
-                onDelete = { pendingDeleteIndex = index },
-            )
-            if (index != rules.lastIndex) {
-                Spacer(modifier = Modifier.height(6.dp))
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        AddEntryRow(
+    var editingNew by remember { mutableStateOf(false) }
+    var showRuleDialog by remember { mutableStateOf(false) }
+
+    rules.forEachIndexed { index, rule ->
+        val sec = rule.sec.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val hour = rule.hour.toIntOrNull()?.coerceIn(0, 23) ?: 0
+        val minute = rule.minute.toIntOrNull()?.coerceIn(0, 59) ?: 0
+        SelectablePreference(
+            title = String.format(Locale.getDefault(), "%02d:%02d", hour, minute),
+            summary = "第${sec}节",
+            selecting = selecting,
+            selected = index in selectedIndices,
+            onClick = {
+                if (selecting) {
+                    onToggleSelection(index)
+                } else {
+                    onEditRequested()
+                    editingNew = false
+                    editingIndex = index
+                    showRuleDialog = true
+                }
+            },
+            onLongClick = {
+                if (selecting) onToggleSelection(index) else onEnterSelection(index)
+            },
+        )
+    }
+    if (!selecting) {
+        ArrowPreference(
             title = "新增规则",
             summary = "添加节次与叫醒时间",
             onClick = {
-                val sec = (defaultRule.sec.toIntOrNull() ?: safeMin).coerceIn(safeMin, safeMax)
-                rules += defaultRule.copy(sec = sec.toString())
-                onChanged()
-                editingIndex = rules.lastIndex
+                onEditRequested()
+                editingNew = true
+                editingIndex = -1
+                showRuleDialog = true
             },
         )
     }
-    if (editingIndex in rules.indices) {
-        var sec by remember(editingIndex) {
-            mutableIntStateOf((rules[editingIndex].sec.toIntOrNull() ?: safeMin).coerceIn(safeMin, safeMax))
-        }
-        var hour by remember(editingIndex) {
-            mutableIntStateOf((rules[editingIndex].hour.toIntOrNull() ?: 0).coerceIn(0, 23))
-        }
-        var minute by remember(editingIndex) {
-            mutableIntStateOf((rules[editingIndex].minute.toIntOrNull() ?: 0).coerceIn(0, 59))
-        }
-        var showSecPicker by remember(editingIndex) { mutableStateOf(false) }
-        var showTimePicker by remember(editingIndex) { mutableStateOf(false) }
-        OverlayDialog(
-            show = true,
-            title = "编辑规则",
-            onDismissRequest = { editingIndex = -1 },
-        ) {
-            Column {
-                SelectorEntryButton(
-                    text = "节次: 第${sec}节",
-                    onClick = { showSecPicker = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SelectorEntryButton(
-                    text = "时间: ${String.format(Locale.getDefault(), "%02d", hour)}:${String.format(Locale.getDefault(), "%02d", minute)}",
-                    onClick = { showTimePicker = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(
-                    modifier = Modifier.weight(1f),
-                    text = "取消",
-                    minHeight = 50.dp,
-                    onClick = { editingIndex = -1 },
-                )
-                TextButton(
-                    modifier = Modifier.weight(1f),
-                    text = "确定",
-                    minHeight = 50.dp,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        if (editingIndex in rules.indices) {
-                            rules[editingIndex] = rules[editingIndex].copy(
-                                sec = sec.toString(),
-                                hour = hour.toString(),
-                                minute = String.format(
-                                    Locale.getDefault(),
-                                    "%02d",
-                                    minute,
-                                ),
-                            )
-                            onChanged()
-                            Toast.makeText(
-                                context,
-                                "已保存规则 ${editingIndex + 1}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        editingIndex = -1
-                    },
-                )
-            }
-        }
-        if (showSecPicker) {
-            MiuixSectionPickerDialog(
-                title = "选择节次",
-                initialSec = sec,
-                minSec = safeMin,
-                maxSec = safeMax,
-                onDismiss = { showSecPicker = false },
-                onConfirm = {
-                    sec = it
-                    showSecPicker = false
-                },
-            )
-        }
-        if (showTimePicker) {
-            MiuixTimePickerDialog(
-                title = "选择时间",
-                initialHour = hour,
-                initialMinute = minute,
-                onDismiss = { showTimePicker = false },
-                onConfirm = { h, m ->
-                    hour = h
-                    minute = m
-                    showTimePicker = false
-                },
-            )
-        }
-    }
 
-    if (pendingDeleteIndex in rules.indices) {
-        HyperAlertDialog(
-            visible = true,
-            title = "删除规则",
-            message = "确定删除规则 ${pendingDeleteIndex + 1} 吗？",
-            mode = AlertDialogMode.NegativeAndPositive,
-            negativeText = "取消",
-            positiveText = "删除",
-            onDismissRequest = { pendingDeleteIndex = -1 },
-            onNegativeButton = { pendingDeleteIndex = -1 },
-            onPositiveButton = {
-                val idx = pendingDeleteIndex
-                pendingDeleteIndex = -1
-                if (idx in rules.indices) {
-                    rules.removeAt(idx)
-                    onChanged()
-                    Toast.makeText(
-                        context,
-                        "已删除规则 ${idx + 1}",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            },
-        )
+    val draftRule = if (editingNew) defaultRule else rules.getOrNull(editingIndex)
+    var sec by remember(editingIndex, editingNew) {
+        mutableIntStateOf((draftRule?.sec?.toIntOrNull() ?: safeMin).coerceIn(safeMin, safeMax))
     }
-}
+    var hour by remember(editingIndex, editingNew) {
+        mutableIntStateOf((draftRule?.hour?.toIntOrNull() ?: 0).coerceIn(0, 23))
+    }
+    var minute by remember(editingIndex, editingNew) {
+        mutableIntStateOf((draftRule?.minute?.toIntOrNull() ?: 0).coerceIn(0, 59))
+    }
+    var showSecPicker by remember(editingIndex, editingNew) { mutableStateOf(false) }
+    var showTimePicker by remember(editingIndex, editingNew) { mutableStateOf(false) }
 
-@Composable
-private fun WakeRuleRow(
-    index: Int,
-    rule: WakeRule,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val hour = rule.hour.toIntOrNull()?.coerceIn(0, 23) ?: 0
-    val minute = rule.minute.toIntOrNull()?.coerceIn(0, 59) ?: 0
-    val sec = rule.sec.toIntOrNull()?.coerceAtLeast(1) ?: 1
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = showRuleDialog,
+        title = if (editingNew) "新增规则" else "编辑规则",
+        onDismissRequest = { showRuleDialog = false },
+        onDismissFinished = {
+            editingIndex = -1
+            editingNew = false
+            showSecPicker = false
+            showTimePicker = false
+        },
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "规则 ${index + 1}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
+        Column {
+            SelectorEntryButton(
+                text = "节次: 第${sec}节",
+                onClick = { showSecPicker = true },
+                modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                "第${sec}节 -> ${String.format(Locale.getDefault(), "%02d", hour)}:${String.format(Locale.getDefault(), "%02d", minute)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Spacer(modifier = Modifier.height(8.dp))
+            SelectorEntryButton(
+                text = "时间: ${String.format(Locale.getDefault(), "%02d", hour)}:${String.format(Locale.getDefault(), "%02d", minute)}",
+                onClick = { showTimePicker = true },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        TextButton(
-            text = "编辑",
-            minHeight = 44.dp,
-            onClick = onEdit,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        TextButton(
-            text = "删除",
-            minHeight = 44.dp,
-            colors = ButtonDefaults.textButtonColors(
-                color = Color(0xFFD32F2F),
-                disabledColor = Color(0x59D32F2F),
-                textColor = Color.White,
-                disabledTextColor = Color(0xB3FFFFFF),
-            ),
-            onClick = onDelete,
-        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                onClick = { showRuleDialog = false },
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+                onClick = {
+                    val normalizedMinute = String.format(Locale.getDefault(), "%02d", minute)
+                    if (editingNew) {
+                        rules += WakeRule(
+                            sec = sec.toString(),
+                            hour = hour.toString(),
+                            minute = normalizedMinute,
+                        )
+                        onChanged()
+                        Toast.makeText(context, "已新增规则", Toast.LENGTH_SHORT).show()
+                    } else if (editingIndex in rules.indices) {
+                        rules[editingIndex] = rules[editingIndex].copy(
+                            sec = sec.toString(),
+                            hour = hour.toString(),
+                            minute = normalizedMinute,
+                        )
+                        onChanged()
+                        Toast.makeText(context, "已保存规则", Toast.LENGTH_SHORT).show()
+                    }
+                    showRuleDialog = false
+                },
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
+        }
     }
+    MiuixSectionPickerDialog(
+        title = "选择节次",
+        show = showSecPicker,
+        initialSec = sec,
+        minSec = safeMin,
+        maxSec = safeMax,
+        onDismiss = { showSecPicker = false },
+        onConfirm = {
+            sec = it
+            showSecPicker = false
+        },
+    )
+    MiuixTimePickerDialog(
+        title = "选择时间",
+        show = showTimePicker,
+        initialHour = hour,
+        initialMinute = minute,
+        onDismiss = { showTimePicker = false },
+        onConfirm = { h, m ->
+            hour = h
+            minute = m
+            showTimePicker = false
+        },
+    )
 }
 
 private fun clampMinuteValue(value: String): Int = value.toIntOrNull()?.coerceIn(0, MAX_MINUTE_VALUE) ?: 0
@@ -2695,6 +3039,8 @@ private fun forceTimerKind(text: String, targetKind: Int): String {
     return text.replace(TOKEN_ELAPSED, TOKEN_COUNTDOWN)
 }
 
+private enum class HolidaySelectionGroup { Holiday, Workswap }
+
 @Composable
 private fun HolidayTab(
     activity: MainActivity,
@@ -2707,11 +3053,46 @@ private fun HolidayTab(
     var showClearYearDialog by remember { mutableStateOf(false) }
     var holidayEditEntry by remember { mutableStateOf<HolidayManager.HolidayEntry?>(null) }
     var holidayDraft by remember { mutableStateOf<HolidayDraft?>(null) }
+    var showHolidayEditDialog by remember { mutableStateOf(false) }
     var workswapEditEntry by remember { mutableStateOf<HolidayManager.HolidayEntry?>(null) }
     var workswapDraft by remember { mutableStateOf<WorkSwapDraft?>(null) }
-    var pendingDeleteHoliday by remember { mutableStateOf<HolidayManager.HolidayEntry?>(null) }
-    var pendingDeleteWorkswap by remember { mutableStateOf<HolidayManager.HolidayEntry?>(null) }
+    var showWorkswapEditDialog by remember { mutableStateOf(false) }
+    val holidaySelection = remember { IndexSelectionState() }
+    val workswapSelection = remember { IndexSelectionState() }
+    var pendingDeleteGroup by remember { mutableStateOf<HolidaySelectionGroup?>(null) }
     val maxWeek = remember(state.year) { activity.uiReadTotalWeekFromCourseData().coerceAtLeast(1) }
+    val activeSelection = when {
+        holidaySelection.active -> holidaySelection
+        workswapSelection.active -> workswapSelection
+        else -> null
+    }
+    BindPageSelection(
+        active = activeSelection != null,
+        count = activeSelection?.indices?.size ?: 0,
+        onSelectAll = {
+            when {
+                holidaySelection.active -> {
+                    workswapSelection.clear()
+                    holidaySelection.selectAll(state.holidayEntries.size)
+                }
+                workswapSelection.active -> {
+                    holidaySelection.clear()
+                    workswapSelection.selectAll(state.workswapEntries.size)
+                }
+            }
+        },
+        onDelete = {
+            pendingDeleteGroup = when {
+                holidaySelection.active -> HolidaySelectionGroup.Holiday
+                workswapSelection.active -> HolidaySelectionGroup.Workswap
+                else -> null
+            }
+        },
+        onCancel = {
+            holidaySelection.clear()
+            workswapSelection.clear()
+        },
+    )
 
     Column(
         modifier = modifier
@@ -2723,94 +3104,103 @@ private fun HolidayTab(
                     vertical = 8.dp,
                 )
             ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        DismissibleHint(
+        Hint(
             activity = activity,
-            key = "hint_holiday_overview",
+            dismissKey = "hint_holiday_overview",
             text = "节假日当天不发课前提醒；调休工作日按指定周次及星期发提醒。",
         )
         PreferenceGroup(first = true) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("年份", color = MaterialTheme.colorScheme.onSurfaceContainer)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(onClick = { showYearDialog = true }) { Text(state.year.toString()) }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                Toast.makeText(activity, "正在获取...", Toast.LENGTH_SHORT).show()
-                                val result = withContext(Dispatchers.IO) { fetchHolidayEntries(state.year) }
-                                result.error?.let {
-                                    Toast.makeText(activity, "获取失败：$it", Toast.LENGTH_SHORT).show()
-                                    return@launch
-                                }
-                                val entries = result.entries
-                                if (entries.isEmpty()) {
-                                    Toast.makeText(activity, "${state.year}年暂无数据", Toast.LENGTH_SHORT).show()
-                                    return@launch
-                                }
-                                HolidayManager.mergeAndSave(activity, state.year, entries)
-                                activity.uiSyncHolidayToHook(state.year)
-                                entries.forEach { e ->
-                                    val endDate = if (e.endDate.isNullOrEmpty()) e.date else e.endDate
-                                    activity.uiRescheduleIfCoversToday(e.date, endDate)
-                                }
-                                state.loadFrom(activity)
-                                Toast.makeText(
-                                    activity,
-                                    "获取完成：节假日 ${result.holidayDays} 天，调休 ${result.workswapDays} 天",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("网络获取") }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(onClick = { showClearYearDialog = true }) { Text("清除本年") }
-                }
-            }
+            ArrowPreference(
+                title = "年份",
+                endActions = { PreferenceValue(state.year.toString()) },
+                onClick = { showYearDialog = true },
+            )
+            ArrowPreference(
+                title = "网络获取",
+                summary = "获取 ${state.year} 年节假日与调休数据",
+                onClick = {
+                    scope.launch {
+                        Toast.makeText(activity, "正在获取...", Toast.LENGTH_SHORT).show()
+                        val result = withContext(Dispatchers.IO) { fetchHolidayEntries(state.year) }
+                        result.error?.let {
+                            Toast.makeText(activity, "获取失败：$it", Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                        val entries = result.entries
+                        if (entries.isEmpty()) {
+                            Toast.makeText(activity, "${state.year}年暂无数据", Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                        HolidayManager.mergeAndSave(activity, state.year, entries)
+                        activity.uiSyncHolidayToHook(state.year)
+                        entries.forEach { e ->
+                            val endDate = if (e.endDate.isNullOrEmpty()) e.date else e.endDate
+                            activity.uiRescheduleIfCoversToday(e.date, endDate)
+                        }
+                        state.loadFrom(activity)
+                        Toast.makeText(
+                            activity,
+                            "获取完成：节假日 ${result.holidayDays} 天，调休 ${result.workswapDays} 天",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+            )
+            ArrowPreference(
+                title = "清除本年",
+                summary = "清除 ${state.year} 年已保存的全部假期和调休数据",
+                onClick = { showClearYearDialog = true },
+            )
         }
 
         PreferenceGroup(title = "节假日") {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                if (state.holidayEntries.isEmpty()) {
-                    Text(
-                        text = "暂无节假日数据",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    state.holidayEntries.forEachIndexed { index, entry ->
-                        HolidayRow(
-                            entry = entry,
-                            onEdit = {
+            if (state.holidayEntries.isEmpty()) {
+                BasicComponent(
+                    title = "暂无节假日数据",
+                )
+            } else {
+                state.holidayEntries.forEachIndexed { index, entry ->
+                    val selecting = holidaySelection.active
+                    SelectablePreference(
+                        title = "${formatDateRange(entry.date, entry.endDate)}  ${entry.name}",
+                        summary = if (entry.isCustom) "自定义节假日" else "API 节假日",
+                        selecting = selecting,
+                        selected = holidaySelection.contains(index),
+                        onClick = {
+                            if (selecting) {
+                                holidaySelection.toggle(index)
+                            } else {
+                                workswapSelection.clear()
                                 holidayEditEntry = entry
                                 holidayDraft = HolidayDraft(
                                     date = entry.date,
                                     endDate = entry.endDate ?: "",
                                     name = entry.name,
                                 )
-                            },
-                            onDelete = {
-                                pendingDeleteHoliday = entry
-                            },
-                        )
-                        if (index != state.holidayEntries.lastIndex) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                    }
+                                showHolidayEditDialog = true
+                            }
+                        },
+                        onLongClick = {
+                            if (selecting) {
+                                holidaySelection.toggle(index)
+                            } else {
+                                workswapSelection.clear()
+                                holidaySelection.enter(index)
+                            }
+                        },
+                    )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                AddEntryRow(
+            }
+            if (!holidaySelection.active && !workswapSelection.active) {
+                ArrowPreference(
                     title = "新增节假日",
                     summary = "添加节假日日期或区间",
                     onClick = {
                         holidayEditEntry = null
                         holidayDraft = HolidayDraft(date = "${state.year}-01-01")
+                        showHolidayEditDialog = true
                     },
                 )
             }
@@ -2820,18 +3210,24 @@ private fun HolidayTab(
             title = "调休工作日",
             last = true,
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                if (state.workswapEntries.isEmpty()) {
-                    Text(
-                        text = "暂无调休工作日数据",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
-                } else {
-                    state.workswapEntries.forEachIndexed { index, entry ->
-                        WorkswapRow(
-                            entry = entry,
-                            onEdit = {
+            if (state.workswapEntries.isEmpty()) {
+                BasicComponent(
+                    title = "暂无调休工作日数据",
+                )
+            } else {
+                state.workswapEntries.forEachIndexed { index, entry ->
+                    val selecting = workswapSelection.active
+                    SelectablePreference(
+                        title = "${formatDateRange(entry.date, entry.endDate)}  ${entry.name}",
+                        summary = "替换为: ${entry.followDesc()}\n" +
+                            if (entry.isCustom) "自定义调休" else "API 调休",
+                        selecting = selecting,
+                        selected = workswapSelection.contains(index),
+                        onClick = {
+                            if (selecting) {
+                                workswapSelection.toggle(index)
+                            } else {
+                                holidaySelection.clear()
                                 workswapEditEntry = entry
                                 workswapDraft = WorkSwapDraft(
                                     date = entry.date,
@@ -2839,24 +3235,28 @@ private fun HolidayTab(
                                     followWeek = if (entry.followWeek > 0) entry.followWeek else 1,
                                     followWeekday = if (entry.followWeekday > 0) entry.followWeekday else 1,
                                 )
-                            },
-                            onDelete = {
-                                pendingDeleteWorkswap = entry
-                            },
-                        )
-                        if (index != state.workswapEntries.lastIndex) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                    }
+                                showWorkswapEditDialog = true
+                            }
+                        },
+                        onLongClick = {
+                            if (selecting) {
+                                workswapSelection.toggle(index)
+                            } else {
+                                holidaySelection.clear()
+                                workswapSelection.enter(index)
+                            }
+                        },
+                    )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                AddEntryRow(
+            }
+            if (!holidaySelection.active && !workswapSelection.active) {
+                ArrowPreference(
                     title = "新增调休工作日",
                     summary = "添加调休上班日与跟随周次",
                     onClick = {
                         workswapEditEntry = null
                         workswapDraft = WorkSwapDraft(date = "${state.year}-01-01")
+                        showWorkswapEditDialog = true
                     },
                 )
             }
@@ -2864,23 +3264,21 @@ private fun HolidayTab(
         Spacer(modifier = Modifier.height(24.dp))
     }
 
-    if (showYearDialog) {
-        YearPickerDialog(
-            currentYear = state.year,
-            onDismiss = { showYearDialog = false },
-            onConfirm = {
-                state.year = it
-                state.loadFrom(activity)
-                showYearDialog = false
-            },
-        )
-    }
+    YearPickerDialog(
+        show = showYearDialog,
+        currentYear = state.year,
+        onDismiss = { showYearDialog = false },
+        onConfirm = {
+            state.year = it
+            state.loadFrom(activity)
+            showYearDialog = false
+        },
+    )
 
-    HyperAlertDialog(
+    ConfirmDialog(
         visible = showClearYearDialog,
         title = "清除本年",
         message = "将清除 ${state.year} 年已保存的全部假期和调休数据（包括自定义条目）。确定吗？",
-        mode = AlertDialogMode.NegativeAndPositive,
         negativeText = "取消",
         positiveText = "清除",
         onDismissRequest = { showClearYearDialog = false },
@@ -2899,75 +3297,91 @@ private fun HolidayTab(
         },
     )
 
-    pendingDeleteHoliday?.let { target ->
-        HyperAlertDialog(
-            visible = true,
-            title = "删除节假日",
-            message = "确定删除“${target.name}”（${formatDateRange(target.date, target.endDate)}）吗？",
-            mode = AlertDialogMode.NegativeAndPositive,
-            negativeText = "取消",
-            positiveText = "删除",
-            onDismissRequest = { pendingDeleteHoliday = null },
-            onNegativeButton = { pendingDeleteHoliday = null },
-            onPositiveButton = {
-                val all = HolidayManager.loadEntries(activity, state.year).toMutableList()
-                all.removeIf { e ->
-                    e.date == target.date &&
-                        (e.endDate ?: "") == (target.endDate ?: "") &&
-                        e.name == target.name &&
-                        e.type == target.type
-                }
-                HolidayManager.saveEntries(activity, state.year, all)
-                activity.uiSyncHolidayToHook(state.year)
-                val targetEnd = if (target.endDate.isNullOrBlank()) target.date else target.endDate
-                activity.uiRescheduleIfCoversToday(target.date, targetEnd)
-                state.loadFrom(activity)
-                Toast.makeText(
-                    activity,
-                    "已删除节假日：${target.name}（${formatDateRange(target.date, target.endDate)}）",
-                    Toast.LENGTH_SHORT
-                ).show()
-                pendingDeleteHoliday = null
-            },
-        )
+    val deleteSelectionCount = when (pendingDeleteGroup) {
+        HolidaySelectionGroup.Holiday -> holidaySelection.indices.size
+        HolidaySelectionGroup.Workswap -> workswapSelection.indices.size
+        null -> 0
     }
-
-    pendingDeleteWorkswap?.let { target ->
-        HyperAlertDialog(
-            visible = true,
-            title = "删除调休工作日",
-            message = "确定删除“${target.name}”（${formatShortDate(target.date)}）吗？",
-            mode = AlertDialogMode.NegativeAndPositive,
-            negativeText = "取消",
-            positiveText = "删除",
-            onDismissRequest = { pendingDeleteWorkswap = null },
-            onNegativeButton = { pendingDeleteWorkswap = null },
-            onPositiveButton = {
-                val all = HolidayManager.loadEntries(activity, state.year).toMutableList()
-                all.removeIf { e ->
-                    e.date == target.date && e.name == target.name && e.type == target.type
+    ConfirmDialog(
+        visible = pendingDeleteGroup != null,
+        title = if (pendingDeleteGroup == HolidaySelectionGroup.Workswap) "删除调休工作日" else "删除节假日",
+        message = if (pendingDeleteGroup != null) "确定删除已选择的 $deleteSelectionCount 项吗？" else null,
+        negativeText = "取消",
+        positiveText = "删除",
+        onDismissRequest = { pendingDeleteGroup = null },
+        onNegativeButton = { pendingDeleteGroup = null },
+        onPositiveButton = {
+            val group = pendingDeleteGroup
+            pendingDeleteGroup = null
+            if (group != null) {
+                val selection = when (group) {
+                    HolidaySelectionGroup.Holiday -> holidaySelection
+                    HolidaySelectionGroup.Workswap -> workswapSelection
                 }
-                HolidayManager.saveEntries(activity, state.year, all)
-                activity.uiSyncHolidayToHook(state.year)
-                activity.uiRescheduleIfCoversToday(target.date, null)
-                state.loadFrom(activity)
-                Toast.makeText(
-                    activity,
-                    "已删除调休工作日：${target.name}（${formatShortDate(target.date)}）",
-                    Toast.LENGTH_SHORT
-                ).show()
-                pendingDeleteWorkswap = null
-            },
-        )
-    }
+                val source = when (group) {
+                    HolidaySelectionGroup.Holiday -> state.holidayEntries
+                    HolidaySelectionGroup.Workswap -> state.workswapEntries
+                }
+                val targets = selection.indices.mapNotNull { index -> source.getOrNull(index) }
+                if (targets.isNotEmpty()) {
+                    val all = HolidayManager.loadEntries(activity, state.year).toMutableList()
+                    when (group) {
+                        HolidaySelectionGroup.Holiday -> all.removeIf { e ->
+                            targets.any { t ->
+                                e.date == t.date &&
+                                    (e.endDate ?: "") == (t.endDate ?: "") &&
+                                    e.name == t.name &&
+                                    e.type == t.type
+                            }
+                        }
+                        HolidaySelectionGroup.Workswap -> all.removeIf { e ->
+                            targets.any { t ->
+                                e.date == t.date && e.name == t.name && e.type == t.type
+                            }
+                        }
+                    }
+                    HolidayManager.saveEntries(activity, state.year, all)
+                    activity.uiSyncHolidayToHook(state.year)
+                    targets.forEach { target ->
+                        when (group) {
+                            HolidaySelectionGroup.Holiday -> {
+                                val end = if (target.endDate.isNullOrBlank()) target.date else target.endDate
+                                activity.uiRescheduleIfCoversToday(target.date, end)
+                            }
+                            HolidaySelectionGroup.Workswap -> {
+                                activity.uiRescheduleIfCoversToday(target.date, null)
+                            }
+                        }
+                    }
+                    state.loadFrom(activity)
+                    selection.clear()
+                    Toast.makeText(
+                        activity,
+                        if (targets.size == 1) {
+                            "已删除「${targets.first().name}」"
+                        } else {
+                            "已删除 ${targets.size} 项"
+                        },
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    selection.clear()
+                }
+            }
+        },
+    )
 
-    holidayDraft?.let { draft ->
-        HolidayEditDialog(
-            activity = activity,
-            title = if (holidayEditEntry == null) "新增节假日" else "编辑节假日",
-            draft = draft,
-            onDismiss = { holidayDraft = null },
-            onSave = { save ->
+    HolidayEditDialog(
+        activity = activity,
+        show = showHolidayEditDialog,
+        title = if (holidayEditEntry == null) "新增节假日" else "编辑节假日",
+        draft = holidayDraft ?: remember(state.year) { HolidayDraft(date = "${state.year}-01-01") },
+        onDismiss = { showHolidayEditDialog = false },
+        onDismissFinished = {
+            holidayDraft = null
+            holidayEditEntry = null
+        },
+        onSave = { save ->
                 val isEdit = holidayEditEntry != null
                 val name = save.name.trim().ifBlank { "节假日" }
                 val all = HolidayManager.loadEntries(activity, state.year).toMutableList()
@@ -2995,24 +3409,27 @@ private fun HolidayTab(
                     activity.uiRescheduleIfCoversToday(old.date, if (old.endDate.isNullOrEmpty()) old.date else old.endDate)
                 }
                 state.loadFrom(activity)
-                holidayDraft = null
+                showHolidayEditDialog = false
                 Toast.makeText(
                     activity,
                     if (isEdit) "已更新节假日" else "已新增节假日",
                     Toast.LENGTH_SHORT
                 ).show()
-            },
-        )
-    }
+        },
+    )
 
-    workswapDraft?.let { draft ->
-        WorkswapEditDialog(
-            activity = activity,
-            title = if (workswapEditEntry == null) "新增调休工作日" else "编辑调休工作日",
-            draft = draft,
-            maxWeek = maxWeek,
-            onDismiss = { workswapDraft = null },
-            onSave = { save ->
+    WorkswapEditDialog(
+        activity = activity,
+        show = showWorkswapEditDialog,
+        title = if (workswapEditEntry == null) "新增调休工作日" else "编辑调休工作日",
+        draft = workswapDraft ?: remember(state.year) { WorkSwapDraft(date = "${state.year}-01-01") },
+        maxWeek = maxWeek,
+        onDismiss = { showWorkswapEditDialog = false },
+        onDismissFinished = {
+            workswapDraft = null
+            workswapEditEntry = null
+        },
+        onSave = { save ->
                 val isEdit = workswapEditEntry != null
                 val name = save.name.trim().ifBlank { "调休工作日" }
                 val all = HolidayManager.loadEntries(activity, state.year).toMutableList()
@@ -3035,15 +3452,14 @@ private fun HolidayTab(
                 activity.uiRescheduleIfCoversToday(save.date, null)
                 workswapEditEntry?.let { old -> activity.uiRescheduleIfCoversToday(old.date, null) }
                 state.loadFrom(activity)
-                workswapDraft = null
+                showWorkswapEditDialog = false
                 Toast.makeText(
                     activity,
                     if (isEdit) "已更新调休工作日" else "已新增调休工作日",
                     Toast.LENGTH_SHORT
                 ).show()
-            },
-        )
-    }
+        },
+    )
 }
 
 private data class FetchHolidayResult(
@@ -3088,142 +3504,20 @@ private fun fetchHolidayEntries(year: Int): FetchHolidayResult {
 }
 
 @Composable
-private fun HolidayRow(
-    entry: HolidayManager.HolidayEntry,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val dateLabel = formatDateRange(entry.date, entry.endDate)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "$dateLabel  ${entry.name}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                if (entry.isCustom) "自定义节假日" else "API 节假日",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (entry.isCustom) Color(0xFF7965AF) else Color(0xFF389E0D),
-            )
-        }
-        TextButton(
-            text = "编辑",
-            minHeight = 44.dp,
-            onClick = onEdit,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        TextButton(
-            text = "删除",
-            minHeight = 44.dp,
-            colors = ButtonDefaults.textButtonColors(
-                color = Color(0xFFD32F2F),
-                disabledColor = Color(0x59D32F2F),
-                textColor = Color.White,
-                disabledTextColor = Color(0xB3FFFFFF),
-            ),
-            onClick = onDelete,
-        )
-    }
-}
-
-@Composable
-private fun WorkswapRow(
-    entry: HolidayManager.HolidayEntry,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val dateLabel = formatDateRange(entry.date, entry.endDate)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "$dateLabel  ${entry.name}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "替换为: ${entry.followDesc()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF6750A4),
-            )
-            Text(
-                if (entry.isCustom) "自定义调休" else "API 调休",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (entry.isCustom) Color(0xFF7965AF) else Color(0xFF389E0D),
-            )
-        }
-        TextButton(
-            text = "编辑",
-            minHeight = 44.dp,
-            onClick = onEdit,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        TextButton(
-            text = "删除",
-            minHeight = 44.dp,
-            colors = ButtonDefaults.textButtonColors(
-                color = Color(0xFFD32F2F),
-                disabledColor = Color(0x59D32F2F),
-                textColor = Color.White,
-                disabledTextColor = Color(0xB3FFFFFF),
-            ),
-            onClick = onDelete,
-        )
-    }
-}
-
-@Composable
-private fun AddEntryRow(
-    title: String,
-    summary: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            if (summary.isNotBlank()) {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-    if (summary.isNotBlank()) {
-        Spacer(modifier = Modifier.height(2.dp))
-    }
-}
-
-@Composable
 private fun YearPickerDialog(
+    show: Boolean,
     currentYear: Int,
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    var year by remember(currentYear) { mutableIntStateOf(currentYear.coerceIn(2020, 2099)) }
+    var year by remember(currentYear, show) { mutableIntStateOf(currentYear.coerceIn(2020, 2099)) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
         unselectedTextColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
     )
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = "选择年份",
         onDismissRequest = onDismiss,
     ) {
@@ -3237,19 +3531,19 @@ private fun YearPickerDialog(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(year) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -3281,14 +3575,15 @@ private fun daysInMonth(year: Int, month: Int): Int {
 @Composable
 private fun MiuixDatePickerDialog(
     title: String,
+    show: Boolean,
     initialDate: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
     val parsed = remember(initialDate) { parseIsoDate(initialDate) }
-    var year by remember(initialDate) { mutableIntStateOf(parsed.first.coerceIn(2020, 2099)) }
-    var month by remember(initialDate) { mutableIntStateOf(parsed.second.coerceIn(1, 12)) }
-    var day by remember(initialDate) { mutableIntStateOf(parsed.third) }
+    var year by remember(initialDate, show) { mutableIntStateOf(parsed.first.coerceIn(2020, 2099)) }
+    var month by remember(initialDate, show) { mutableIntStateOf(parsed.second.coerceIn(1, 12)) }
+    var day by remember(initialDate, show) { mutableIntStateOf(parsed.third) }
     val maxDay = remember(year, month) { daysInMonth(year, month) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
@@ -3296,8 +3591,10 @@ private fun MiuixDatePickerDialog(
     )
     if (day > maxDay) day = maxDay
 
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -3333,19 +3630,19 @@ private fun MiuixDatePickerDialog(
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(formatIsoDate(year, month, day.coerceIn(1, maxDay))) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -3353,19 +3650,21 @@ private fun MiuixDatePickerDialog(
 @Composable
 private fun MiuixTimePickerDialog(
     title: String,
+    show: Boolean,
     initialHour: Int,
     initialMinute: Int,
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit,
 ) {
-    var hour by remember(initialHour) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
-    var minute by remember(initialMinute) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
+    var hour by remember(initialHour, show) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
+    var minute by remember(initialMinute, show) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
         unselectedTextColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
     )
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -3393,19 +3692,19 @@ private fun MiuixTimePickerDialog(
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(hour, minute) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -3413,6 +3712,7 @@ private fun MiuixTimePickerDialog(
 @Composable
 private fun MiuixSectionPickerDialog(
     title: String,
+    show: Boolean,
     initialSec: Int,
     minSec: Int = 1,
     maxSec: Int = 30,
@@ -3421,13 +3721,14 @@ private fun MiuixSectionPickerDialog(
 ) {
     val lower = minSec.coerceAtLeast(1)
     val upper = maxOf(maxSec, initialSec, lower)
-    var section by remember(initialSec, lower, upper) { mutableIntStateOf(initialSec.coerceIn(lower, upper)) }
+    var section by remember(initialSec, lower, upper, show) { mutableIntStateOf(initialSec.coerceIn(lower, upper)) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
         unselectedTextColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
     )
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -3441,19 +3742,19 @@ private fun MiuixSectionPickerDialog(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(section) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -3461,6 +3762,7 @@ private fun MiuixSectionPickerDialog(
 @Composable
 private fun MiuixDurationPickerDialog(
     title: String,
+    show: Boolean,
     initialValue: Int,
     initialUnit: String,
     onDismiss: () -> Unit,
@@ -3469,14 +3771,15 @@ private fun MiuixDurationPickerDialog(
     val unitEntries = listOf("秒" to "s", "分" to "m", "时" to "h")
     val initialUnitIndex = unitEntries.indexOfFirst { it.second == normalizeTimeoutUnit(initialUnit) }
         .takeIf { it >= 0 } ?: 1
-    var value by remember(initialValue) { mutableIntStateOf(initialValue.coerceIn(1, 999)) }
-    var unitIndex by remember(initialUnitIndex) { mutableIntStateOf(initialUnitIndex) }
+    var value by remember(initialValue, show) { mutableIntStateOf(initialValue.coerceIn(1, 999)) }
+    var unitIndex by remember(initialUnitIndex, show) { mutableIntStateOf(initialUnitIndex) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
         unselectedTextColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
     )
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -3504,19 +3807,19 @@ private fun MiuixDurationPickerDialog(
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(value, unitEntries[unitIndex].second) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -3524,6 +3827,7 @@ private fun MiuixDurationPickerDialog(
 @Composable
 private fun MiuixNumberPickerDialog(
     title: String,
+    show: Boolean,
     initialValue: Int,
     minValue: Int = 0,
     maxValue: Int = 60,
@@ -3532,13 +3836,14 @@ private fun MiuixNumberPickerDialog(
     onConfirm: (Int) -> Unit,
 ) {
     val range = minValue..maxOf(minValue, maxValue)
-    var selected by remember(initialValue, range) { mutableIntStateOf(initialValue.coerceIn(range)) }
+    var selected by remember(initialValue, range, show) { mutableIntStateOf(initialValue.coerceIn(range)) }
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
         unselectedTextColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
     )
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -3552,19 +3857,19 @@ private fun MiuixNumberPickerDialog(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onConfirm(selected) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -3572,18 +3877,28 @@ private fun MiuixNumberPickerDialog(
 @Composable
 private fun HolidayEditDialog(
     activity: MainActivity,
+    show: Boolean,
     title: String,
     draft: HolidayDraft,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onSave: (HolidayDraft) -> Unit,
 ) {
     var form by remember(draft) { mutableStateOf(draft.copy()) }
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
-    OverlayDialog(
-        show = true,
+    LaunchedEffect(show) {
+        if (!show) {
+            showStartPicker = false
+            showEndPicker = false
+        }
+    }
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
     ) {
         Column {
             SelectorEntryButton(
@@ -3608,78 +3923,82 @@ private fun HolidayEditDialog(
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onSave(form) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
-    if (showStartPicker) {
-        MiuixDatePickerDialog(
-            title = "选择开始日期",
-            initialDate = form.date,
-            onDismiss = { showStartPicker = false },
-            onConfirm = {
-                form = form.copy(date = it)
-                showStartPicker = false
-            },
-        )
-    }
-    if (showEndPicker) {
-        MiuixDatePickerDialog(
-            title = "选择结束日期",
-            initialDate = if (form.endDate.isBlank()) form.date else form.endDate,
-            onDismiss = { showEndPicker = false },
-            onConfirm = {
-                form = form.copy(endDate = it)
-                showEndPicker = false
-            },
-        )
-    }
+    MiuixDatePickerDialog(
+        title = "选择开始日期",
+        show = showStartPicker,
+        initialDate = form.date,
+        onDismiss = { showStartPicker = false },
+        onConfirm = {
+            form = form.copy(date = it)
+            showStartPicker = false
+        },
+    )
+    MiuixDatePickerDialog(
+        title = "选择结束日期",
+        show = showEndPicker,
+        initialDate = if (form.endDate.isBlank()) form.date else form.endDate,
+        onDismiss = { showEndPicker = false },
+        onConfirm = {
+            form = form.copy(endDate = it)
+            showEndPicker = false
+        },
+    )
 }
 
 @Composable
 private fun WorkswapEditDialog(
     activity: MainActivity,
+    show: Boolean,
     title: String,
     draft: WorkSwapDraft,
     maxWeek: Int,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onSave: (WorkSwapDraft) -> Unit,
 ) {
     var form by remember(draft) { mutableStateOf(draft.copy()) }
     var showDatePicker by remember { mutableStateOf(false) }
+    LaunchedEffect(show) {
+        if (!show) showDatePicker = false
+    }
     val weekEntries = remember(maxWeek) {
         (1..maxWeek.coerceAtLeast(1)).map { week ->
-            DropDownEntry(title = "第 $week 周")
+            "第 $week 周"
         }
     }
     val weekdayEntries = remember {
         listOf(
-            DropDownEntry(title = "周一"),
-            DropDownEntry(title = "周二"),
-            DropDownEntry(title = "周三"),
-            DropDownEntry(title = "周四"),
-            DropDownEntry(title = "周五"),
-            DropDownEntry(title = "周六"),
-            DropDownEntry(title = "周日"),
+            "周一",
+            "周二",
+            "周三",
+            "周四",
+            "周五",
+            "周六",
+            "周日",
         )
     }
-    OverlayDialog(
-        show = true,
+    RetainedGlassDialog(
+        backdrop = LocalPageBackdrop.current,
+        show = show,
         title = title,
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
     ) {
         Column {
             SelectorEntryButton(
@@ -3697,56 +4016,54 @@ private fun WorkswapEditDialog(
                 singleLine = true,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text("当天按以下周次/星期的课表上课：", style = MaterialTheme.typography.bodySmall)
+            Text("当天按以下周次/星期的课表上课：", style = MiuixTheme.textStyles.body2)
             Spacer(modifier = Modifier.height(6.dp))
-            DropDownPreference(
+            GlassDropdownPreference(
                 title = "周次",
-                entries = weekEntries,
-                value = form.followWeek.coerceIn(1, maxWeek.coerceAtLeast(1)) - 1,
-                mode = DropDownMode.Popup,
+                items = weekEntries,
+                selectedIndex = form.followWeek.coerceIn(1, maxWeek.coerceAtLeast(1)) - 1,
+                backdrop = LocalPageBackdrop.current,
                 onSelectedIndexChange = {
                     form = form.copy(followWeek = it + 1)
                 },
             )
-            DropDownPreference(
+            GlassDropdownPreference(
                 title = "星期",
-                entries = weekdayEntries,
-                value = form.followWeekday.coerceIn(1, 7) - 1,
-                mode = DropDownMode.Popup,
+                items = weekdayEntries,
+                selectedIndex = form.followWeekday.coerceIn(1, 7) - 1,
+                backdrop = LocalPageBackdrop.current,
                 onSelectedIndexChange = {
                     form = form.copy(followWeekday = it + 1)
                 },
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "取消",
-                minHeight = 50.dp,
                 onClick = onDismiss,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            TextButton(
+            ) {
+                Text("取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                text = "确定",
-                minHeight = 50.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = { onSave(form) },
-            )
+            ) {
+                Text("确定", style = MiuixTheme.textStyles.button)
+            }
         }
     }
-    if (showDatePicker) {
-        MiuixDatePickerDialog(
-            title = "选择日期",
-            initialDate = form.date,
-            onDismiss = { showDatePicker = false },
-            onConfirm = {
-                form = form.copy(date = it)
-                showDatePicker = false
-            },
-        )
-    }
+    MiuixDatePickerDialog(
+        title = "选择日期",
+        show = showDatePicker,
+        initialDate = form.date,
+        onDismiss = { showDatePicker = false },
+        onConfirm = {
+            form = form.copy(date = it)
+            showDatePicker = false
+        },
+    )
 }
 
 @Composable
@@ -3755,12 +4072,11 @@ private fun SelectorEntryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        TextPreference(
-            title = text,
-            onClick = onClick,
-        )
-    }
+    ArrowPreference(
+        title = text,
+        modifier = modifier,
+        onClick = onClick,
+    )
 }
 
 private fun formatShortDate(isoDate: String?): String {
@@ -3799,7 +4115,7 @@ private fun AboutTab(
                     vertical = 8.dp,
                 )
             ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         PreferenceGroup(first = true) {
             Row(
@@ -3817,15 +4133,15 @@ private fun AboutTab(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "课程表超级岛",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceContainer,
+                        style = MiuixTheme.textStyles.title4,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = state.version,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                         modifier = Modifier.clickable { activity.uiOpenUrl(RELEASES_URL) },
                     )
                 }
@@ -3833,19 +4149,19 @@ private fun AboutTab(
         }
         PreferenceGroup(last = false) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                TextPreference(
+                ArrowPreference(
                     title = "版本",
-                    value = state.version,
+                    endActions = { PreferenceValue(state.version) },
                     onClick = { activity.uiOpenUrl(RELEASES_URL) },
                 )
-                TextPreference(
+                ArrowPreference(
                     title = "作者",
-                    value = "Mercury",
+                    summary = "Mercury",
                     onClick = { activity.uiOpenAuthorPage() },
                 )
                 SwitchPreference(
                     title = "隐藏桌面图标",
-                    value = state.hideIcon,
+                    checked = state.hideIcon,
                     onCheckedChange = {
                         state.hideIcon = it
                         activity.uiSetHideIconEnabled(it)
@@ -3853,7 +4169,7 @@ private fun AboutTab(
                 )
                 SwitchPreference(
                     title = "莫奈取色",
-                    value = state.monetEnabled,
+                    checked = state.monetEnabled,
                     onCheckedChange = {
                         state.monetEnabled = it
                         activity.uiSetMonetEnabled(it)
@@ -3861,7 +4177,7 @@ private fun AboutTab(
                 )
                 SwitchPreference(
                     title = "预测性返回",
-                    value = state.predictiveBackEnabled,
+                    checked = state.predictiveBackEnabled,
                     onCheckedChange = {
                         state.predictiveBackEnabled = it
                         activity.uiSetPredictiveBackEnabled(it)
@@ -3875,7 +4191,7 @@ private fun AboutTab(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OpenSourceRefs.list.forEach { ref ->
-                    TextPreference(
+                    ArrowPreference(
                         title = ref.name,
                         summary = ref.license,
                         onClick = { activity.uiOpenUrl(ref.link) },
@@ -3889,7 +4205,7 @@ private fun AboutTab(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OpenSourceRefs.acknowledgements.forEach { ref ->
-                    TextPreference(
+                    ArrowPreference(
                         title = ref.name,
                         summary = "${ref.license} | UI参考",
                         onClick = { activity.uiOpenUrl(ref.link) },

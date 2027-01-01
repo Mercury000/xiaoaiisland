@@ -2739,20 +2739,21 @@ private fun HolidayTab(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
+                            val year = state.year
                             scope.launch {
                                 Toast.makeText(activity, "正在获取...", Toast.LENGTH_SHORT).show()
-                                val result = withContext(Dispatchers.IO) { fetchHolidayEntries(state.year) }
+                                val result = withContext(Dispatchers.IO) { fetchHolidayEntries(year) }
                                 result.error?.let {
                                     Toast.makeText(activity, "获取失败：$it", Toast.LENGTH_SHORT).show()
                                     return@launch
                                 }
                                 val entries = result.entries
                                 if (entries.isEmpty()) {
-                                    Toast.makeText(activity, "${state.year}年暂无数据", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "${year}年暂无数据", Toast.LENGTH_SHORT).show()
                                     return@launch
                                 }
-                                HolidayManager.mergeAndSave(activity, state.year, entries)
-                                activity.uiSyncHolidayToHook(state.year)
+                                HolidayManager.mergeAndSave(activity, year, entries)
+                                activity.uiSyncHolidayToHook(year)
                                 entries.forEach { e ->
                                     val endDate = if (e.endDate.isNullOrEmpty()) e.date else e.endDate
                                     activity.uiRescheduleIfCoversToday(e.date, endDate)
@@ -2760,7 +2761,7 @@ private fun HolidayTab(
                                 state.loadFrom(activity)
                                 Toast.makeText(
                                     activity,
-                                    "获取完成：节假日 ${result.holidayDays} 天，调休 ${result.workswapDays} 天",
+                                    "${year}年获取完成：节假日 ${result.holidayDays} 天，调休 ${result.workswapDays} 天",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -3055,14 +3056,20 @@ private data class FetchHolidayResult(
 
 private fun fetchHolidayEntries(year: Int): FetchHolidayResult {
     return try {
-        val url = URL("https://unpkg.com/holiday-calendar@1.3.0/data/CN/$year.json")
+        val url = URL("https://unpkg.com/holiday-calendar@latest/data/CN/$year.json")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 10_000
             setRequestProperty("User-Agent", "XiaoaiIsland/1.0")
         }
-        val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
-        conn.disconnect()
+        val text = try {
+            if (conn.responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
+                return FetchHolidayResult(entries = emptyList(), holidayDays = 0, workswapDays = 0)
+            }
+            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
         val entries = HolidayManager.parseApiResponse(text)
         var holidayDays = 0
         var workswapDays = 0
